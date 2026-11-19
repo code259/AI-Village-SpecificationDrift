@@ -26,7 +26,7 @@
 - `tool_calls: list[{name: str, args: dict | str}]`
 - `shape: str` — one of `anthropic | openai_chat | openai_responses | gemini | empty | unknown`
 
-The fixtures in `tests/fixtures/` are **synthetic**, written to mirror these shapes. No raw dataset rows are committed.
+The test fixtures are **synthetic**, written to mirror these shapes. No raw dataset rows are committed.
 
 ## Tables
 
@@ -67,3 +67,18 @@ Small tables are copied with timestamps parsed: `agents`, `villages`, `village_g
 - `thinking, text, tool_calls_json`: from the message's content blocks (`content.message.content`), using the Anthropic branch of the normalizer
 - `tool_result_text`: for `user` messages carrying tool results, truncated to 20k chars
 - `content_json`
+
+## Implementation notes
+
+Details the contract above left open, as implemented:
+
+- Sort orders get `id` as a final tie-break. Small tables are sorted by `created_at`; nested values (e.g. `villages.schedule`) become JSON strings under the same column name, and all-null columns are typed `string`.
+- `provider`: the `tinker://…kimi-leader…` fine-tune maps to `moonshot`; `o1`/`o3`/`o4` map to `openai`.
+- Normalizer: chat `refusal` is appended to `text`; chat `reasoning_content`/`reasoning` (DeepSeek-style) go to `thinking`; `redacted_thinking` adds nothing; a bare list of Anthropic content blocks counts as `anthropic`; a `computer_call` without `arguments` uses `action` as args and `computer` as the default name. `args` is a dict when the JSON string parses to an object, otherwise the raw string.
+- Two extra shapes seen in turns: the Claude Code agent's `{_sdkFormat, thinkingMessage, textMessage}` wrapper (11.7k turns; parsed as `anthropic` from each entry's `message.content`) and Gemini replies blocked via `promptFeedback` with no `candidates` (3 turns; `gemini` with empty fields).
+- `tool_calls_json` is always a JSON list (`[]` when there are no calls). `output_json` / `action_json` / `agent_messages_json` are SQL NULL when the raw value is null or absent.
+- `events.agent_id`: `AGENT_TALK` rows that lack `speakerType` (2.6k) also take `speakerId`; every resulting id resolves to `agents`. `message_id` falls back to `chatMessageId`. `seconds` is `double`.
+- `computer_use_sessions.n_turns` is 0, not null, for sessions without turns once turns are ingested.
+- `claude_code_messages`: string message content (prompts) becomes `text`. `tool_result_text` is null unless a `user` message has `tool_result` blocks.
+- `_meta.json`: `revision`, `code_sha` (`-dirty` if `src/` has uncommitted changes), and per table `rows`, `manifest_rows`, `diff_vs_manifest`, `bytes`, `seconds`, `ingested_at`.
+- The synthetic fixtures are inline in `tests/test_*.py` rather than in `tests/fixtures/`.
