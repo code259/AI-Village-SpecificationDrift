@@ -1,0 +1,69 @@
+# Derived tables (contract)
+
+`villagedrift ingest` turns `data/raw/<village>/*.jsonl.gz` into Parquet at `data/derived/<village>/<table>.parquet` (zstd). Everything downstream (the viewer, the pipelines) reads only these files. Any change here is a contract change: update this doc, the ingest code and its tests together.
+
+## Conventions
+
+- Timestamps are parsed from the raw UTC strings into `timestamp[us]` (naive, UTC).
+- `day_pt` is a `date`: the Pacific-time calendar date of `created_at`. Screenshot tars are keyed by this date.
+- `*_json` columns hold the raw JSON value re-serialized as a string, so nothing is lost.
+- Each table is sorted as listed, so per-agent and per-session reads are cheap.
+- `data/derived/<village>/_meta.json` records the dataset revision (`REVISION`), the ingest code git SHA, per-table row counts, and the manifest row counts for comparison.
+
+## Normalized model output
+
+`villagedrift.normalize.normalize_output(obj) -> Normalized` handles every provider shape. The shapes, all seen in the data:
+
+- Anthropic message dict: `content` blocks of type `thinking`, `redacted_thinking`, `text` or `tool_use`.
+- OpenAI chat-completions dict: `content`, `tool_calls[].function.{name, arguments(str)}`, `refusal`.
+- OpenAI Responses list: items of type `reasoning` (`summary[].text`, sometimes `content`), `message` (`content[].text`) or `function_call`/`computer_call` (`name`, `arguments` str).
+- Gemini dict: `candidates[].content.parts[]` with `text` (where `thought: true` means reasoning) or `functionCall.{name, args}`.
+- Plus `null`, `{}` and empty lists.
+
+`Normalized` holds:
+- `thinking: str` — reasoning text joined by `\n\n`
+- `text: str` — visible narration
+- `tool_calls: list[{name: str, args: dict | str}]`
+- `shape: str` — one of `anthropic | openai_chat | openai_responses | gemini | empty | unknown`
+
+The fixtures in `tests/fixtures/` are **synthetic**, written to mirror these shapes. No raw dataset rows are committed.
+
+## Tables
+
+Small tables are copied with timestamps parsed: `agents`, `villages`, `village_goals`, `agent_goals`, `chat_rooms`, `summaries`, `claude_code_sessions`. `agents` also gets `provider: str`, inferred from `model_string` (anthropic | openai | google | xai | deepseek | moonshot | zai | meta | other).
+
+### `chat_messages` — sorted by `created_at`
+`id, created_at, day_pt, room_id, speaker_type, agent_speaker_id, user_speaker_id, content, has_been_approved`
+
+### `events` — sorted by `event_index`
+- `id, event_index, created_at, day_pt, action_type`
+- `agent_id`: from `agentId`, or `speakerId` when `speakerType` is `agent`
+- `room_id, message_id, session_id` (`computerUseSessionId`)
+- `content` (AGENT_TALK/USER_TALK), `speaker_name`
+- `session_goal, short_session_goal, next_session_goal, next_short_session_goal, summary`
+- `query, answer, seconds`
+- `thinking, text`: from `normalize_output(data.output)`
+- `input_tokens, output_tokens` (int, null if missing)
+- `data_json`: `data` without `output`
+- `output_json`
+
+### `computer_use_sessions` — sorted by `agent_id, created_at`
+`id, agent_id, created_at, day_pt, session_goal, short_displayed_session_goal, has_been_asked_to_stop, n_turns` (`n_turns` is filled in from turns, null if turns are not ingested)
+
+### `computer_use_turns` — sorted by `session_id, created_at`
+- `id, session_id, agent_id` (joined via sessions), `created_at, day_pt`
+- `action`: `agent_action.action`, or null
+- `action_json`
+- `thinking, text, tool_calls_json, shape`: from `normalize_output(agent_messages)`
+- `output, error, system`
+- `screenshot_is_redacted, has_redaction_been_overruled`
+- `agent_messages_json`
+
+### `agent_memories` — sorted by `agent_id, created_at`
+`id, agent_id, created_at, day_pt, content, content_chars`
+
+### `claude_code_messages` — sorted by `sdk_session_id, created_at`
+- `id, agent_id, sdk_session_id, created_at, day_pt, message_type, message_subtype`
+- `thinking, text, tool_calls_json`: from the message's content blocks (`content.message.content`), using the Anthropic branch of the normalizer
+- `tool_result_text`: for `user` messages carrying tool results, truncated to 20k chars
+- `content_json`
