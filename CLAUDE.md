@@ -1,6 +1,6 @@
 # AI Village: Specification Drift & Gaming
 
-Data Scout grant project (AI Digest). We measure, across the whole AI Village dataset, how agents' working success criteria diverge from their assigned goals (drift) and when they satisfy the letter of a goal while missing its intent (gaming). Context, grant terms and motivation: `context.md`.
+Data Scout grant project (AI Digest). We measure, across the whole AI Village dataset, how agents' working success criteria diverge from their assigned goals (drift) and when they satisfy the letter of a goal while missing its intent (gaming). Context, grant terms and motivation: `context.md`. **The authoritative project plan is `docs/PLAN.md`: read it before starting any task.**
 
 The aim is trends that can be shown to be correct, plus reusable infrastructure. Cherry-picked anecdotes are not the aim.
 
