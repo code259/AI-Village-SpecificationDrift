@@ -7,7 +7,7 @@ Deadline: **2026-12-03** (1-page human-written report + zip of the analysis). La
 ## Phase 1 path (status)
 
 ```
-data layer                                   [PARTIAL: raw tables → Parquet done; spec/session/bundle layers NOT built]
+data layer                                   [DONE: raw ingest + spec_assignments, scaffold_events, sessions_enriched, memory_diffs, activity_days, bundles]
   → build eval set (sample → frontier labels → Nikhil approves a sample → dev/test split)   [not started]
   → small-scale pipeline: Jev screen → frontier confirm → "looks like but isn't" checks → quote verifier   [not started]
   → hill-climb Jev (state format, question breakdown, wording, thresholds) on dev   [not started]
@@ -57,9 +57,9 @@ A candidate is rejected or downgraded if the evidence shows:
 
 ## 4. Data layer
 
-**Exists:** `src/villagedrift` ingests every raw main-village table into sorted Parquet at `data/derived/main-village/` (contract: `docs/derived_schema.md`), queried with DuckDB. Dataset revision `57595f73`. Every row count matches the manifest.
+**Status: built.** `villagedrift ingest` turns every raw main-village table into sorted Parquet at `data/derived/main-village/`. Dataset revision `57595f73`, and every row count matches the manifest. `villagedrift derive` builds the tables below, and `villagedrift bundle` renders bundles. The contract, including the inference rules, is in `docs/derived_schema.md`.
 
-**To build** (derived tables, deterministic, with tests, every row keeping source record IDs):
+**Built** (derived tables, deterministic, with tests, every row keeping source record IDs):
 - **`spec_assignments`:** which spec is in force for each agent at each time: village goals, agent goals with their edits, kickoff messages, room overrides, and operator messages to the agent. Days are split where the instructions change.
 - **`scaffold_events`:** CHANGELOG entries hand-coded into a dated table (date, category, providers/agents affected), plus nudger messages (`speaker_name='automated'`).
 - **`sessions_enriched`:** each session with its goal, its turn summary, its closing record (STOP summary before 2026-03-24; the CONSOLIDATE handoff plus the memory-diff recap after), and links to the previous and next session in the chain. After March, each session's goal is the previous session's handoff note.
