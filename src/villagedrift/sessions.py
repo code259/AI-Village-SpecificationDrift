@@ -8,9 +8,12 @@ Closing record, by regime (the regime is read from the closing event, not the da
   `next_session_goal` is a handoff note, and the next session's goal is that note.
 - `unclosed`: neither found.
 
-In both regimes the scaffold writes a memory snapshot ~15 ms before the closing event.
-`recap_memory_id` is that snapshot (the agent's latest within `RECAP_MAX_LAG_SECONDS`
-before closing) and `recap_text` its added lines from `memory_diffs`.
+Memory: `memory_ids` lists every `memory_diffs` row written after the session started and
+by its closing. In both regimes the scaffold writes a snapshot ~15 ms before the closing
+event (within `RECAP_MAX_LAG_SECONDS`). Often that snapshot is the shortening step's
+rewrite, and the session's own notes were appended a minute or two earlier. So the recap
+is the closing snapshot if it is an `append`, else the session's latest `append`, else
+the closing snapshot. `recap_kind` and `recap_text` are its `kind` and added lines.
 """
 
 from __future__ import annotations
@@ -74,12 +77,27 @@ closing AS (
   FROM chain ch
   LEFT JOIN consolidates co USING (session_id)
   LEFT JOIN stops st USING (session_id)),
-recaps AS (
-  SELECT c.session_id, m.id AS recap_memory_id, m.created_at AS recap_at
+closing_snapshots AS (
+  SELECT c.session_id, m.id AS memory_id, m.kind
   FROM (SELECT session_id, agent_id, closed_at FROM closing WHERE closed_at IS NOT NULL) c
-  ASOF JOIN (SELECT id, agent_id, created_at FROM agent_memories) m
+  ASOF JOIN (SELECT id, agent_id, created_at, kind FROM memory_diffs) m
     ON m.agent_id = c.agent_id AND m.created_at <= c.closed_at
-  WHERE c.closed_at - m.created_at <= INTERVAL {RECAP_MAX_LAG_SECONDS} SECOND)
+  WHERE c.closed_at - m.created_at <= INTERVAL {RECAP_MAX_LAG_SECONDS} SECOND),
+session_memory AS (
+  SELECT c.session_id, list(m.id ORDER BY m.created_at, m.id) AS memory_ids,
+         arg_max(m.id, m.created_at) FILTER (WHERE m.kind = 'append') AS last_append_id
+  FROM (SELECT id, agent_id, created_at, kind FROM memory_diffs) m
+  ASOF JOIN (SELECT session_id, agent_id, created_at, closed_at FROM closing) c
+    ON c.agent_id = m.agent_id AND c.created_at < m.created_at
+  WHERE m.created_at <= c.closed_at
+  GROUP BY c.session_id),
+recaps AS (
+  SELECT cl.session_id, sm.memory_ids,
+         CASE WHEN cs.kind = 'append' THEN cs.memory_id
+              ELSE coalesce(sm.last_append_id, cs.memory_id) END AS recap_memory_id
+  FROM closing cl
+  LEFT JOIN closing_snapshots cs ON cs.session_id = cl.session_id
+  LEFT JOIN session_memory sm ON sm.session_id = cl.session_id)
 SELECT
   cl.session_id, cl.agent_id, cl.created_at, cl.day_pt, cl.session_index,
   cl.prev_session_id, cl.next_session_id, cl.goal, cl.short_goal,
@@ -92,7 +110,8 @@ SELECT
   cl.has_been_asked_to_stop, s.start_event_id,
   cl.regime, cl.closing_event_id, cl.closing_event_type, cl.closed_at,
   cl.stop_summary, cl.handoff, cl.handoff_short,
-  r.recap_memory_id, md.added_text AS recap_text
+  coalesce(r.memory_ids, []) AS memory_ids,
+  r.recap_memory_id, md.kind AS recap_kind, md.added_text AS recap_text
 FROM closing cl
 LEFT JOIN closing prev ON prev.session_id = cl.prev_session_id
 LEFT JOIN turn_stats ts ON ts.session_id = cl.session_id

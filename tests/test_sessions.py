@@ -48,3 +48,8 @@ def test_turn_summary(sessions):
     assert s1["first_turn_at"] < s1["last_turn_at"]
     s4 = sessions[S4]
     assert (s4["tool_counts_json"], s4["n_thinking_turns"], s4["first_turn_at"]) == ("{}", 0, None)
+
+
+def test_session_memory_ids(sessions):
+    assert sessions[S1]["memory_ids"] == [M1] and sessions[S2]["memory_ids"] == [M2]
+    assert sessions[S3]["memory_ids"] == [] and sessions[S2]["recap_kind"] == "append"
