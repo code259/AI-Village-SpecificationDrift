@@ -4,6 +4,10 @@ The diff is a line multiset diff: a line counts as added once for each extra cop
 new snapshot, and as deleted once for each copy that disappeared. Moved lines are not
 reported. Trailing whitespace is ignored and blank lines are skipped. Added lines keep
 their order in the new snapshot, deleted lines their order in the old one.
+
+`kind` tags each diff: `initial` (the agent's first snapshot, diffed against empty),
+`rewrite` (more than `REWRITE_MIN_DELETED` lines deleted: the memory-shortening step
+rewrote the whole memory), or `append` (everything else).
 """
 
 from __future__ import annotations
@@ -21,12 +25,13 @@ SCHEMA = pa.schema(
     [
         ("id", S), ("agent_id", S), ("created_at", TS), ("day_pt", D), ("prev_memory_id", S),
         ("content_chars", I64), ("prev_content_chars", I64), ("n_added", I64),
-        ("n_deleted", I64), ("added_text", LS), ("deleted_text", LS),
+        ("n_deleted", I64), ("kind", S), ("added_text", LS), ("deleted_text", LS),
     ]
 )  # fmt: skip
 SOURCE_COLUMNS = ["id", "agent_id", "created_at", "day_pt", "content"]
 READ_BATCH_ROWS = 256
 WRITE_BATCH_ROWS = 2_000
+REWRITE_MIN_DELETED = 50  # appends delete a few stale lines; shortening rewrites delete hundreds
 
 
 @dataclass(frozen=True)
@@ -54,6 +59,12 @@ def diff_lines(old: list[str], new: list[str]) -> LineDiff:
     return LineDiff(added=_surplus(new, Counter(old)), deleted=_surplus(old, Counter(new)))
 
 
+def diff_kind(is_first: bool, n_deleted: int) -> str:
+    if is_first:
+        return "initial"
+    return "rewrite" if n_deleted > REWRITE_MIN_DELETED else "append"
+
+
 def _snapshots(source: Path) -> Iterator[dict]:
     """Memory rows in file order (agent_id, created_at, id)."""
     for batch in pq.ParquetFile(source).iter_batches(READ_BATCH_ROWS, columns=SOURCE_COLUMNS):
@@ -76,8 +87,9 @@ def diff_rows(snapshots: Iterator[dict]) -> Iterator[dict]:
             "id": snap["id"], "agent_id": snap["agent_id"], "created_at": snap["created_at"],
             "day_pt": snap["day_pt"], "prev_memory_id": prev_id, "content_chars": chars,
             "prev_content_chars": prev_chars, "n_added": len(diff.added),
-            "n_deleted": len(diff.deleted), "added_text": "\n".join(diff.added),
-            "deleted_text": "\n".join(diff.deleted),
+            "n_deleted": len(diff.deleted),
+            "kind": diff_kind(prev_id is None, len(diff.deleted)),
+            "added_text": "\n".join(diff.added), "deleted_text": "\n".join(diff.deleted),
         }  # fmt: skip
         prev_id, prev_lines, prev_chars = snap["id"], lines, chars
 
