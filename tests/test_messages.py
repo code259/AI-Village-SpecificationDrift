@@ -13,7 +13,8 @@ from villagedrift.messages import (
 
 NAMES = {
     "gpt5": "GPT-5", "gpt51": "GPT-5.1", "son46": "Claude Sonnet 4.6", "o3": "o3",
-    "cc": "Opus 4.5 (Claude Code)", "op45": "Claude Opus 4.5",
+    "cc": "Opus 4.5 (Claude Code)", "op45": "Claude Opus 4.5", "g31": "Gemini 3.1 Pro",
+    "g35": "Gemini 3.5 Flash",
 }  # fmt: skip
 
 
@@ -28,6 +29,8 @@ NAMES = {
         ("go3 and pro3 and o3x", []),
         ("Opus 4.5 (Claude Code) and Opus 4.5.", ["cc", "op45"]),
         ("GPT-5.1 then GPT-5.1 again", ["gpt51"]),
+        ("Hi Gemini 3.1, and Gemini 3.1 Pro", ["g31"]),  # alias without " Pro"
+        ("Gemini 3.5 Flash", ["g35"]),
         (None, []),
     ],
 )

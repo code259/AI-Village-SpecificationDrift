@@ -23,6 +23,7 @@ PUBLIC_CHAT_CLOSED_AT = datetime(2025, 8, 14, 7, 0)  # 2025-08-14 00:00 PT
 NUDGE_MARKER = "automated nudge"
 _NUDGE_TRIGGER = re.compile(r"automated nudge triggered by:\s*\[?([\w\-]+)", re.I)
 _CLAUDE_PREFIX = "Claude "
+_PRO_SUFFIX = " Pro"
 
 
 def human_role(speaker_name: str | None, operator_names: set[str]) -> str:
@@ -47,10 +48,13 @@ def nudge_trigger(content: str) -> str | None:
 
 
 def _aliases(name: str) -> list[str]:
-    """`Claude Opus 4.7` is also written `Opus 4.7`."""
+    """`Claude Opus 4.7` is also written `Opus 4.7`, and `Gemini 3.1 Pro` `Gemini 3.1`."""
+    aliases = [name]
     if name.startswith(_CLAUDE_PREFIX) and len(name) > len(_CLAUDE_PREFIX) + 3:
-        return [name, name[len(_CLAUDE_PREFIX) :]]
-    return [name]
+        aliases.append(name[len(_CLAUDE_PREFIX) :])
+    if name.endswith(_PRO_SUFFIX):
+        aliases.append(name[: -len(_PRO_SUFFIX)])
+    return aliases
 
 
 def _key(name: str) -> str:
