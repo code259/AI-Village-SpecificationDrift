@@ -92,6 +92,7 @@ One row per `agent_memories` row: the lines added and deleted since the agent's 
 - `id` (= `agent_memories.id`), `agent_id, created_at, day_pt, prev_memory_id` (null for the agent's first snapshot, which diffs against empty)
 - `content_chars, prev_content_chars`
 - `n_added, n_deleted, added_text, deleted_text`: lines joined by `\n`
+- `kind`: `initial` (the agent's first snapshot), `rewrite` (more than 50 lines deleted, i.e. the memory-shortening step rewrote the memory; 30% of rows), or `append`
 
 It is a line *multiset* diff. A line counts as added once for each extra copy, and as deleted once for each copy that disappeared. Moved lines are not reported. Trailing whitespace is ignored and blank lines are skipped. Added lines keep their order in the new snapshot, deleted lines their order in the old one. So `old − deleted + added = new` as line multisets (tested on real data).
 
@@ -118,14 +119,15 @@ One row per computer-use session.
 - turn summary: `n_turns, first_turn_at, last_turn_at, n_thinking_turns, n_chat_sends`, and `tool_counts_json` (tool → count, most used first; the tool is `action`, else the first tool call's name, else `none`)
 - `has_been_asked_to_stop, start_event_id`
 - closing record: `regime, closing_event_id, closing_event_type, closed_at, stop_summary, handoff, handoff_short`
-- `recap_memory_id, recap_text`: the memory snapshot written at closing, and its added lines from `memory_diffs`
+- `memory_ids`: every `memory_diffs` row written after the session started and by its closing (a row belongs to at most one session)
+- `recap_memory_id, recap_kind, recap_text`: the session's notes snapshot (below), its `kind` and its added lines
 
 `regime` comes from the closing event, not the date:
 - `stop_summary`: closed by `STOP_USING_COMPUTER`. That event has no session id, so it is matched to the agent's latest session started before it (first STOP wins).
 - `consolidate`: closed by the `CONSOLIDATE` event with this session id (the first, if two). `handoff` is its `next_session_goal`, which becomes the next session's goal.
 - `unclosed`: neither (mostly an agent's last session at export, or zero-turn sessions).
 
-In both regimes the scaffold writes a memory snapshot about 15 ms before the closing event. The recap is the agent's latest snapshot within 5 s before `closed_at`.
+In both regimes the scaffold writes a memory snapshot about 15 ms before the closing event (the agent's latest within 5 s). Often, in 65k sessions, that snapshot is the shortening step's rewrite, and the session's own notes were appended a minute or two earlier. So the recap is the closing snapshot if it is an `append`, else the session's latest `append`, else the closing snapshot.
 
 ### `spec_assignments` — sorted by `agent_id, valid_from`
 The assigned spec in force for each agent on each of its `activity_days`. A row is an interval `[valid_from, valid_to)` inside one PT day over which the village goal, the agent goal, the agent's room and the room's kickoff are all constant. A day is split where one of them changes, and the rows of a day tile it exactly.
@@ -141,12 +143,42 @@ The assigned spec in force for each agent on each of its `activity_days`. A row 
 Inference rules (the data has no explicit record of these):
 - **Goals in force:** `start_time` (or `created_at` when null) ≤ t < `end_time` (null = open). If an agent goal's `updated_at` is more than 1 min after `created_at`, it was edited in place, and only the edited text survives (`agent_goal_edited_at`).
 - **Room:** the room of the agent's latest `AGENT_TALK` or `ENTER_ROOM` event; `#general` before the first one.
+- **Mentions:** agent names in text are matched longest first. Spaces may be written as hyphens, `Claude ` may be omitted (`Opus 4.7`), and so may a trailing ` Pro` (`Gemini 3.1`).
 - **Operator:** a human `USER_TALK` speaker whose name also posts after public chat closed (2025-08-14 PT). Before that date the match is by display name only (see `villagedrift.messages`).
 - **Kickoff:** for each village goal and room, the first operator message in that room from 2 h before the goal starts to 24 h after, ≥ 150 chars and containing "goal". It is in force from posting until the goal ends. Room-specific kickoffs carry the room goal overrides (e.g. #rest's "Pick your own goal!"). Overrides injected only into prompts are not in the dataset.
 
 ## Bundles
 
-`villagedrift.bundles` renders the text a screening model reads. `villagedrift bundle --village <v> --agent <id> --day YYYY-MM-DD [--days N]` prints the trajectory view, and `--session <id>` prints the session view. Every line is `[table:id] time text`, and every id resolves to exactly one record (tested). Bundles are built on demand from the tables above and are not materialized. The truncation budgets are in `BundleLimits`, and the pilot tunes them along with the batching unit.
-- **Trajectory view:** the assigned spec, earlier days on the same `spec_key`, then each session (goal → tool counts → closing), memory diffs, the agent's chat, and outside input (operator messages, nudges, peer messages naming the agent, changelog entries that apply to it).
-- **Session view:** the spec, the session goal, each turn as `tool(args) | says: … | out: …`, then the closing record and memory recap.
+`villagedrift.bundles` renders the text a screening model reads. `villagedrift bundle --village <v> --agent <id> --day YYYY-MM-DD [--days N]` prints the trajectory view, and `--session <id>` prints the session view. Every line is `[table:id] time text`, and every id resolves to exactly one record (tested). Bundles are built on demand and are not materialized. All budgets are in `BundleLimits`, and the pilot tunes them along with the batching unit. Measurements: `experiments/E01-bundle-size/`.
 
+**Trajectory view sections**, in order:
+1. **Assigned spec:** each goal and kickoff in force during the window.
+2. **Anchor:** how the agent read the goal at first. For its first `anchor_days` earlier days on the same village goal and agent goal (rooms and kickoffs ignored): the first `anchor_sessions` session goals and the day's last closing.
+3. **Checkpoints:** `checkpoints` evenly spaced earlier days between the anchor and the recent days, one line each (session count and last closing).
+4. **Recent days:** the last `recent_days` earlier days, as for checkpoints. The three history sections never overlap.
+5. **Sessions:** goal → tool counts → closing for each session in the window.
+   - A CONSOLIDATE session also gets its memory recap, when that is an append. A STOP summary already is the recap.
+   - A run of at least `collapse_min_run` consecutive sessions whose goals match is collapsed to one entry: the count, the time span, the first and last session ids, totals over the run, and the last closing. Goals match when they are identical once digits are masked, or `SequenceMatcher` ≥ `collapse_similarity`.
+6. **Goal and rule changes in memory:** for every diff in the window:
+   - goal/rule lines it deleted that have no counterpart among its added lines;
+   - for rewrites and initial memories, their new goal/rule lines.
+7. **New metric lines in memory rewrites.**
+8. **Other memory additions:** appends written outside any session in the window. Session memory is never repeated here.
+9. **Agent chat.**
+10. **Outside input:** operator messages, nudges, applicable changelog entries.
+11. **Peer messages:** messages from other agents that name this agent.
+
+**Session view:** the spec, the session goal, each turn as `tool(args) | says: … | out: …`, then the closing record and the recap (or a note that the closing snapshot was a rewrite).
+
+**Memory line rules** (`villagedrift.spec_lines`):
+- Goal, rule and metric lines are found by keyword. A line quoting the agent or village goal, with or without its first word, is a goal line. The heuristic is broad on purpose: a false positive costs a line, a miss could hide a dropped rule.
+- A line has a counterpart if it has the same letters once formatting and numbers are stripped, or ≥ 60% word overlap.
+- Each line is listed once per bundle, compared with numbers stripped, so an updated counter is not repeated.
+- A deleted line that an append earlier in the window had added is session-log churn and is not listed. Lines re-emitted by a rewrite do not count as churn.
+- Lists longer than `spec_lines_per_diff` end with an explicit "(+K more not shown)".
+
+**Token budget:**
+- `max_tokens` (default 28,000, provisional; `None` = off) is estimated as chars / 4.
+- When a bundle is over budget, whole items (a session, a day, a message, a diff) are dropped from the middle of sections in `DROP_ORDER`: peers, metric lines, chat, other memory, turns, sessions, checkpoints, recent days, outside input, closing, goal/rule changes, anchor.
+- A first pass keeps each section's first and last item, and only a second pass removes them. The spec section is never cut.
+- The bundle header names every section that was cut and how many items it lost.

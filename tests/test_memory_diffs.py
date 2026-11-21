@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from villagedrift.memory_diffs import diff_lines, diff_rows, memory_lines
+from villagedrift.memory_diffs import diff_kind, diff_lines, diff_rows, memory_lines
 
 
 def test_memory_lines_strips_trailing_space_and_blanks():
@@ -54,3 +54,10 @@ def test_built_table_matches_fixture(con):
     assert [d["id"] for d in diffs] == ["mem-1", "mem-2", "mem-3"]
     assert diffs[1]["added_text"] == "- 3 subscribers"
     assert diffs[1]["n_deleted"] == 0
+    assert [d["kind"] for d in diffs] == ["initial", "append", "initial"]
+
+
+def test_diff_kind():
+    assert diff_kind(True, 500) == "initial"
+    assert diff_kind(False, 50) == "append"
+    assert diff_kind(False, 51) == "rewrite"
