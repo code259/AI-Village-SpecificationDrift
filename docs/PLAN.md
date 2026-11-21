@@ -134,8 +134,7 @@ Then episodes are merged (same agent, same spec, same divergence, small gaps), a
   - an on-disk cache keyed by (model, prompt, params);
   - outputs validated against a schema;
   - cost logged per run.
-- **Code:** in `src/villagedrift/` with tests; tools in `tools/`. Small commits pushed to `main`.
-- **Report:** Nikhil writes it. Claude supplies figures, tables, a fact sheet with record IDs, and critique, never prose. The zip ships code and derived outputs, never raw data.
+- **Code:** in `src/villagedrift/` with tests; Small commits pushed to `main`.
 
 ## Open items
 - API access and budget for Jev and the frontier models: which providers, which keys, and a rough spending cap.
