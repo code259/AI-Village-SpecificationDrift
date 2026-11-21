@@ -16,7 +16,7 @@ from pathlib import Path
 
 import duckdb
 
-from villagedrift import activity, memory_diffs, scaffold
+from villagedrift import activity, memory_diffs, scaffold, sessions
 from villagedrift.db import connect, git_sha, register_views
 
 log = logging.getLogger("villagedrift.derive")
@@ -28,10 +28,12 @@ def _memory_diffs(_con: duckdb.DuckDBPyConnection, out: Path) -> None:
     memory_diffs.build(out.parent / "agent_memories.parquet", out)
 
 
+# Dependency order: sessions_enriched reads memory_diffs.
 BUILDERS: dict[str, Builder] = {
     "memory_diffs": _memory_diffs,
     "activity_days": activity.build,
     "scaffold_events": scaffold.build,
+    "sessions_enriched": sessions.build,
 }
 DERIVED_TABLES = list(BUILDERS)
 
