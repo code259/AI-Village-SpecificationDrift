@@ -35,8 +35,8 @@ def test_trajectory_day_two_contents(con):
     ids = b.record_ids()
     assert {("sessions_enriched", S2), ("sessions_enriched", S3), ("memory_diffs", M2)} <= ids
     assert ("events", KICKOFF_G1) in ids and ("village_goals", "vg-2") in ids
-    earlier = [ln for ln in b.lines if ln.section == "earlier"]
-    assert [(ln.record_id, ln.text[:10]) for ln in earlier] == [(S1, "2026-03-03")]
+    recent = [ln for ln in b.lines if ln.section == "recent"]
+    assert [(ln.record_id, ln.text[:10]) for ln in recent] == [(S1, "2026-03-03")]
     scaffold = [ln for ln in b.lines if ln.table == "scaffold_events"]
     assert len(scaffold) == 4  # the four 2026-03-26 changelog bullets apply to an Anthropic agent
     text = b.render()
@@ -46,10 +46,23 @@ def test_trajectory_day_two_contents(con):
 
 
 def test_trajectory_day_one_outside_input(con):
-    outside = {
-        (ln.table, ln.record_id) for ln in _trajectory(con, DAY_1).lines if ln.section == "outside"
-    }
-    assert outside == {("events", NUDGE), ("chat_messages", "chat-b")}
+    lines = _trajectory(con, DAY_1).lines
+    by_section = {(ln.section, ln.table, ln.record_id) for ln in lines}
+    assert {(t, i) for sec, t, i in by_section if sec == "outside"} == {("events", NUDGE)}
+    assert {(t, i) for sec, t, i in by_section if sec == "peers"} == {("chat_messages", "chat-b")}
+
+
+def test_recaps_are_shown_once(con):
+    day2 = _trajectory(con, DAY_2).lines
+    assert [ln.section for ln in day2 if ln.record_id == M2] == ["sessions"]  # consolidate recap
+    day1 = _trajectory(con, DAY_1).lines
+    # M1 is S1's STOP-time snapshot and the agent's first: the STOP summary is the recap, and
+    # an initial memory shows only through goal/rule/metric lines, of which M1 has none.
+    assert [ln.section for ln in day1 if ln.record_id == M1] == []
+
+
+def test_rendering_is_deterministic(con):
+    assert _trajectory(con, DAY_2).render() == _trajectory(con, DAY_2).render()
 
 
 def test_session_bundle(con):
