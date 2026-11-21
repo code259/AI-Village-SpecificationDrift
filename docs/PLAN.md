@@ -137,16 +137,6 @@ Then episodes are merged (same agent, same spec, same divergence, small gaps), a
 - **Code:** in `src/villagedrift/` with tests; tools in `tools/`. Small commits pushed to `main`.
 - **Report:** Nikhil writes it. Claude supplies figures, tables, a fact sheet with record IDs, and critique, never prose. The zip ships code and derived outputs, never raw data.
 
-## 10. Rough timeline
-
-| Dates | Work |
-|---|---|
-| 11-21 → 11-23 | Data layer (spec assignments, scaffold events, enriched sessions, memory diffs, activity days, bundles); labelling guide; eval-set sampling and frontier labelling; Nikhil approves a sample |
-| 11-24 → 11-26 | Small-scale pipeline; Jev hill-climbing on dev; frontier confirm tier, exclusion checks, quote verifier |
-| 11-27 → 11-28 | Controls; fixes; full run |
-| 11-29 → 11-30 | Test validation; precision check at scale; error analysis; instance database |
-| 12-01 → 12-03 | Nikhil writes the report; figures, fact sheet, zip; submit with the Essay Writer opt-in |
-
 ## Open items
 - API access and budget for Jev and the frontier models: which providers, which keys, and a rough spending cap.
 - The Jev version to pin, and its real context window.
