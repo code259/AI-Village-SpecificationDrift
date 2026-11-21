@@ -11,24 +11,23 @@ import json
 import logging
 import os
 import shutil
-import subprocess
 import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import duckdb
 import orjson
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from villagedrift.clock import day_pt
+from villagedrift.db import connect, copy_sorted, git_sha
 from villagedrift.normalize import normalize_anthropic_blocks, normalize_output
 
 log = logging.getLogger("villagedrift.ingest")
 
-PT = ZoneInfo("America/Los_Angeles")
 SMALL_TABLES = [
     "agents",
     "villages",
@@ -59,13 +58,6 @@ def parse_ts(s: Any) -> datetime | None:
     if not isinstance(s, str) or not s:
         return None
     return datetime.fromisoformat(s).replace(tzinfo=None)
-
-
-def day_pt(ts: datetime | None) -> date | None:
-    """Pacific-time calendar date of a naive UTC datetime (DST-aware)."""
-    if ts is None:
-        return None
-    return ts.replace(tzinfo=UTC).astimezone(PT).date()
 
 
 def infer_provider(model_string: str | None) -> str:
@@ -349,25 +341,6 @@ def _small_rows(rows: list[dict], table: str) -> pa.Table:
     return t
 
 
-def _connect(derived: Path) -> duckdb.DuckDBPyConnection:
-    con = duckdb.connect()
-    tmpdir = derived.parent / ".duckdb_tmp"
-    tmpdir.mkdir(parents=True, exist_ok=True)
-    con.execute("SET memory_limit='8GB'")
-    con.execute(f"SET temp_directory='{tmpdir}'")
-    con.execute("SET preserve_insertion_order=false")
-    con.execute("SET arrow_large_buffer_size=true")
-    return con
-
-
-def _copy_sorted(con: duckdb.DuckDBPyConnection, select_sql: str, out: Path, rg: int) -> None:
-    tmp = out.with_name(out.name + ".tmp")
-    con.execute(
-        f"COPY ({select_sql}) TO '{tmp}' (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE {rg})"
-    )
-    os.replace(tmp, out)
-
-
 def _shard_name(key_value: Any) -> str:
     # Range shards on the first character of the leading sort key, named so that
     # filename order equals DuckDB's (bytewise, NULLS LAST) order.
@@ -453,13 +426,13 @@ def ingest_table(
     src = raw / f"{table}.jsonl.gz"
     out = derived / f"{table}.parquet"
     t0 = time.time()
-    con = _connect(derived)
+    con = connect(derived)
     if table in SMALL_TABLES:
         tbl = _small_rows(list(iter_rows(src, allow_partial)), table)
         stage = derived / f"{table}.unsorted.parquet"
         pq.write_table(tbl, stage)
         order = "ORDER BY created_at" if "created_at" in tbl.column_names else ""
-        _copy_sorted(con, f"SELECT * FROM read_parquet('{stage}') {order}", out, 100_000)
+        copy_sorted(con, f"SELECT * FROM read_parquet('{stage}') {order}", out, 100_000)
         stage.unlink()
     else:
         _ingest_big(table, src, out, derived, con, allow_partial)
@@ -487,23 +460,10 @@ def fill_session_turn_counts(con: duckdb.DuckDBPyConnection, derived: Path) -> N
         f"(SELECT session_id, count(*) AS n FROM read_parquet('{turns}') GROUP BY 1) c "
         f"ON c.session_id = s.id ORDER BY s.agent_id, s.created_at, s.id"
     )
-    _copy_sorted(con, sql, sessions, BIG["computer_use_sessions"][4])
+    copy_sorted(con, sql, sessions, BIG["computer_use_sessions"][4])
 
 
 # --- metadata -----------------------------------------------------------------
-
-
-def _git_sha(repo: Path) -> str | None:
-    try:
-        sha = subprocess.run(
-            ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
-        ).stdout.strip()
-        dirty = subprocess.run(
-            ["git", "status", "--porcelain", "--", "src"], cwd=repo, capture_output=True, text=True
-        ).stdout.strip()
-        return sha + ("-dirty" if dirty else "")
-    except (OSError, subprocess.CalledProcessError):
-        return None
 
 
 def _manifest_counts(raw: Path, village: str) -> dict[str, int]:
@@ -519,7 +479,7 @@ def write_meta(raw: Path, derived: Path, village: str, table: str, stats: dict) 
     rev = raw / "REVISION"
     meta["village"] = village
     meta["revision"] = rev.read_text().strip() if rev.exists() else None
-    meta["code_sha"] = _git_sha(Path(__file__).resolve().parents[2])
+    meta["code_sha"] = git_sha(Path(__file__).resolve().parents[2])
     manifest = _manifest_counts(raw, village)
     m = manifest.get(table)
     meta["tables"][table] = {
