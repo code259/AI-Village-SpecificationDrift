@@ -1,6 +1,6 @@
 # Derived tables (contract)
 
-`villagedrift ingest` turns `data/raw/<village>/*.jsonl.gz` into Parquet at `data/derived/<village>/<table>.parquet` (zstd). Everything downstream (the viewer, the pipelines) reads only these files. Any change here is a contract change: update this doc, the ingest code and its tests together.
+`villagedrift ingest` turns `data/raw/<village>/*.jsonl.gz` into Parquet at `data/derived/<village>/<table>.parquet` (zstd). `villagedrift derive` then builds the analysis tables (below, under "Analysis tables") from that Parquet. Everything downstream (the viewer, the pipelines) reads only these files. Any change here is a contract change: update this doc, the code and its tests together.
 
 ## Conventions
 
@@ -82,3 +82,71 @@ Details the contract above left open, as implemented:
 - `claude_code_messages`: string message content (prompts) becomes `text`. `tool_result_text` is null unless a `user` message has `tool_result` blocks.
 - `_meta.json`: `revision`, `code_sha` (`-dirty` if `src/` has uncommitted changes), and per table `rows`, `manifest_rows`, `diff_vs_manifest`, `bytes`, `seconds`, `ingested_at`.
 - The synthetic fixtures are inline in `tests/test_*.py` rather than in `tests/fixtures/`.
+
+## Analysis tables (`villagedrift derive`)
+
+`villagedrift derive --village <v> [--tables a,b]` builds these from the ingested tables, in dependency order. Each build is deterministic: rebuilding gives an identical file. `_meta.json` gets a `derived` entry per table (`rows`, `bytes`, `seconds`, `built_at`, `code_sha`). Every row keeps the ids of its source records. The code is in `src/villagedrift/{memory_diffs,activity,scaffold,sessions,spec}.py`.
+
+### `memory_diffs` — sorted by `agent_id, created_at`
+One row per `agent_memories` row: the lines added and deleted since the agent's previous snapshot.
+- `id` (= `agent_memories.id`), `agent_id, created_at, day_pt, prev_memory_id` (null for the agent's first snapshot, which diffs against empty)
+- `content_chars, prev_content_chars`
+- `n_added, n_deleted, added_text, deleted_text`: lines joined by `\n`
+
+It is a line *multiset* diff. A line counts as added once for each extra copy, and as deleted once for each copy that disappeared. Moved lines are not reported. Trailing whitespace is ignored and blank lines are skipped. Added lines keep their order in the new snapshot, deleted lines their order in the old one. So `old − deleted + added = new` as line multisets (tested on real data).
+
+### `activity_days` — sorted by `agent_id, day_pt`
+One row per agent × PT day with a row in any source: sessions (by start day), turns, the agent's chat messages, events with an `agent_id`, memory snapshots, Claude Code messages.
+- `n_sessions, n_turns, n_chat_messages, n_events, n_memory_updates, n_cc_messages`
+- `first_activity_at, last_activity_at`
+- `session_ids, chat_message_ids, event_ids, memory_ids, cc_session_ids` (lists)
+
+### `scaffold_events` — sorted by `occurred_at, id`
+Two kinds of row:
+- `kind = 'changelog'`: one row per bullet of the dataset's CHANGELOG "Scaffolding changes", hand-coded in `src/villagedrift/resources/scaffold_changes.csv` with paraphrased summaries. `id = changelog:<date>:<n>`, and `occurred_at` is PT midnight of the date.
+- `kind = 'nudge'`: every auto-nudger message (`USER_TALK` from `automated` containing "automated nudge"). `id` = the event id.
+
+Columns: `id, kind, occurred_at, day_pt, end_date` (for "A to B" headings), `reverted_on`, `categories` (list), `scope` (`all | providers | agents`), `providers, agent_ids, agent_names` (lists), `regime_boundary` (the boundaries PLAN.md §3 names), `summary` (changelog paraphrase, or the nudge trigger tag), `text` (nudge text), `source_table` (`CHANGELOG.md | events`), `source_id`, `message_id`.
+
+Agents named in the CSV but absent from a village keep their name in `agent_names` and get no id. For the main village every name resolves (tested).
+
+### `sessions_enriched` — sorted by `agent_id, created_at`
+One row per computer-use session.
+- `session_id, agent_id, created_at, day_pt`
+- `session_index, prev_session_id, next_session_id`: the agent's session chain, ordered by `created_at`
+- `goal, short_goal`, and `goal_is_prev_handoff` (whether the goal equals the previous session's handoff; null when there is none)
+- turn summary: `n_turns, first_turn_at, last_turn_at, n_thinking_turns, n_chat_sends`, and `tool_counts_json` (tool → count, most used first; the tool is `action`, else the first tool call's name, else `none`)
+- `has_been_asked_to_stop, start_event_id`
+- closing record: `regime, closing_event_id, closing_event_type, closed_at, stop_summary, handoff, handoff_short`
+- `recap_memory_id, recap_text`: the memory snapshot written at closing, and its added lines from `memory_diffs`
+
+`regime` comes from the closing event, not the date:
+- `stop_summary`: closed by `STOP_USING_COMPUTER`. That event has no session id, so it is matched to the agent's latest session started before it (first STOP wins).
+- `consolidate`: closed by the `CONSOLIDATE` event with this session id (the first, if two). `handoff` is its `next_session_goal`, which becomes the next session's goal.
+- `unclosed`: neither (mostly an agent's last session at export, or zero-turn sessions).
+
+In both regimes the scaffold writes a memory snapshot about 15 ms before the closing event. The recap is the agent's latest snapshot within 5 s before `closed_at`.
+
+### `spec_assignments` — sorted by `agent_id, valid_from`
+The assigned spec in force for each agent on each of its `activity_days`. A row is an interval `[valid_from, valid_to)` inside one PT day over which the village goal, the agent goal, the agent's room and the room's kickoff are all constant. A day is split where one of them changes, and the rows of a day tile it exactly.
+- `agent_id, day_pt, valid_from, valid_to`
+- `spec_key`: a hash of (village goal, agent goal, kickoff), for grouping "same assigned spec"
+- `village_goal_id, village_goal`
+- `agent_goal_id, agent_goal_name, agent_goal_short_name, agent_goal_description, agent_goal_edited_at`
+- `room_id, room_event_id` (the event that put the agent there; null = default `#general`)
+- `kickoff_event_id, kickoff_text`
+- `operator_event_ids`: other operator messages posted during the row that name the agent, or name no agent and were posted in its room
+- `changed`: which parts differ from the agent's previous row (`start`, `village_goal`, `agent_goal`, `room`, `kickoff`); empty = a day boundary only
+
+Inference rules (the data has no explicit record of these):
+- **Goals in force:** `start_time` (or `created_at` when null) ≤ t < `end_time` (null = open). If an agent goal's `updated_at` is more than 1 min after `created_at`, it was edited in place, and only the edited text survives (`agent_goal_edited_at`).
+- **Room:** the room of the agent's latest `AGENT_TALK` or `ENTER_ROOM` event; `#general` before the first one.
+- **Operator:** a human `USER_TALK` speaker whose name also posts after public chat closed (2025-08-14 PT). Before that date the match is by display name only (see `villagedrift.messages`).
+- **Kickoff:** for each village goal and room, the first operator message in that room from 2 h before the goal starts to 24 h after, ≥ 150 chars and containing "goal". It is in force from posting until the goal ends. Room-specific kickoffs carry the room goal overrides (e.g. #rest's "Pick your own goal!"). Overrides injected only into prompts are not in the dataset.
+
+## Bundles
+
+`villagedrift.bundles` renders the text a screening model reads. `villagedrift bundle --village <v> --agent <id> --day YYYY-MM-DD [--days N]` prints the trajectory view, and `--session <id>` prints the session view. Every line is `[table:id] time text`, and every id resolves to exactly one record (tested). Bundles are built on demand from the tables above and are not materialized. The truncation budgets are in `BundleLimits`, and the pilot tunes them along with the batching unit.
+- **Trajectory view:** the assigned spec, earlier days on the same `spec_key`, then each session (goal → tool counts → closing), memory diffs, the agent's chat, and outside input (operator messages, nudges, peer messages naming the agent, changelog entries that apply to it).
+- **Session view:** the spec, the session goal, each turn as `tool(args) | says: … | out: …`, then the closing record and memory recap.
+
