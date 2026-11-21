@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Install
+        run: uv sync --locked --group dev --group viewer
+      - name: Ruff
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+      # Fixture tests only: the real derived data is local and gitignored, so the
+      # real_data smoke tests skip themselves here.
+      - name: Pytest
+        run: uv run pytest -q -rs
