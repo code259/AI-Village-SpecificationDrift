@@ -134,7 +134,7 @@ Then episodes are merged (same agent, same spec, same divergence, small gaps), a
   - an on-disk cache keyed by (model, prompt, params);
   - outputs validated against a schema;
   - cost logged per run.
-- **Code:** in `src/villagedrift/` with tests; Small commits pushed to `main`.
+- **Code:** in `src/villagedrift/` with tests. Small commits on a branch for the stage, merged to `main` by PR once CI is green (workflow in `CLAUDE.md`).
 
 ## Open items
 - API access and budget for Jev and the frontier models: which providers, which keys, and a rough spending cap.
