@@ -15,7 +15,7 @@ import pytest
 from conftest import rows
 from test_bundles import assert_ids_resolve
 
-from villagedrift.bundles import session_bundle, trajectory_bundle
+from villagedrift.bundles import CHARS_PER_TOKEN, BundleLimits, session_bundle, trajectory_bundle
 from villagedrift.clock import day_start_utc
 from villagedrift.db import register_views
 from villagedrift.derive import DERIVED_TABLES
@@ -254,3 +254,51 @@ def test_sampled_bundles_trace_to_records(real):
     ]
     for session_id in rng.sample(sessions, 5):
         assert_ids_resolve(real, session_bundle(real, session_id))
+
+
+def test_memory_diff_kinds(real):
+    kinds = dict(real.execute("SELECT kind, count(*) FROM memory_diffs GROUP BY 1").fetchall())
+    assert set(kinds) == {"initial", "append", "rewrite"}
+    assert kinds["initial"] == one(real, "SELECT count(DISTINCT agent_id) FROM agent_memories")
+    assert (
+        one(
+            real,
+            "SELECT count(*) FROM memory_diffs WHERE (kind = 'rewrite') <> (n_deleted > 50 AND prev_memory_id IS NOT NULL)",
+        )
+        == 0
+    )
+
+
+def test_session_memory_ids_are_disjoint_and_hold_the_recap(real):
+    assert (
+        one(
+            real,
+            "SELECT count(*) - count(DISTINCT id) FROM (SELECT unnest(memory_ids) id FROM sessions_enriched)",
+        )
+        == 0
+    )
+    assert (
+        one(
+            real,
+            "SELECT count(*) FROM (SELECT session_id, agent_id, created_at, closed_at, unnest(memory_ids) id FROM sessions_enriched) s "
+            "JOIN memory_diffs m USING (id) WHERE m.agent_id <> s.agent_id OR m.created_at <= s.created_at OR m.created_at > s.closed_at",
+        )
+        == 0
+    )
+    assert (
+        one(
+            real,
+            "SELECT count(*) FROM sessions_enriched WHERE recap_memory_id IS NOT NULL AND NOT list_contains(memory_ids, recap_memory_id)",
+        )
+        == 0
+    )
+
+
+def test_sampled_bundles_fit_the_default_budget(real):
+    days = rows(real, "SELECT agent_id, day_pt FROM activity_days ORDER BY agent_id, day_pt")
+    budget = BundleLimits().max_tokens * CHARS_PER_TOKEN
+    for d in random.Random(SAMPLE_SEED).sample(days, 5):
+        start = day_start_utc(d["day_pt"])
+        bundle = trajectory_bundle(real, d["agent_id"], start, day_start_utc(d["day_pt"] + ONE_DAY))
+        assert len(bundle.render()) <= budget
+        assert any(ln.section == "spec" for ln in bundle.lines)
