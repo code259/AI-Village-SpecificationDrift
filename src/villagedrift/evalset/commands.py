@@ -29,6 +29,7 @@ from villagedrift.evalset.labelling import (
     finalize,
     make_batches,
     read_jsonl,
+    relabel_subset,
     verify_pass,
     write_jsonl,
 )
@@ -177,6 +178,14 @@ def finalize_labels(paths: Paths, brief: str, pass_name: str) -> None:
     log.info("wrote %d final labels to %s", len(rows), paths.final_labels)
 
 
+def relabel_units(paths: Paths, n: int, max_positive: int) -> None:
+    ids = relabel_subset(read_jsonl(paths.final_labels), n, max_positive)
+    out = paths.labels / "relabel_units.txt"
+    out.write_text("\n".join(ids) + "\n")
+    write_run(paths, "relabel-units", {"n": len(ids), "max_positive": max_positive})
+    log.info("%d relabel units -> %s", len(ids), out)
+
+
 def agreement_cmd(paths: Paths, brief: str, pass_a: str, pass_b: str) -> None:
     """Agreement between two passes over the units both labelled with passing labels."""
     con, units = _connect(paths), read_units(paths)
@@ -276,6 +285,9 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     fin = steps.add_parser("finalize", help="write labels/eval_labels.jsonl (fail-closed)")
     fin.add_argument("--brief", required=True)
     fin.add_argument("--pass", dest="pass_name", required=True)
+    rel = steps.add_parser("relabel-units", help="pick the noise-relabel subset")
+    rel.add_argument("--n", type=int, default=60)
+    rel.add_argument("--max-positive", type=int, default=30)
     agr = steps.add_parser("agreement", help="kappa between two label passes")
     agr.add_argument("--brief", required=True)
     agr.add_argument("--a", dest="pass_a", required=True)
@@ -298,6 +310,8 @@ def run(args: argparse.Namespace) -> None:
         verify(paths, args.brief, args.pass_name, args.quarantine)
     elif args.step == "finalize":
         finalize_labels(paths, args.brief, args.pass_name)
+    elif args.step == "relabel-units":
+        relabel_units(paths, args.n, args.max_positive)
     elif args.step == "agreement":
         agreement_cmd(paths, args.brief, args.pass_a, args.pass_b)
     elif args.step == "packet":

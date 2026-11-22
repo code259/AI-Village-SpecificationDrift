@@ -13,6 +13,7 @@ from villagedrift.evalset.labelling import (
     label_path,
     make_batches,
     pending_units,
+    relabel_subset,
     verify_pass,
 )
 from villagedrift.evalset.store import UNIT_COLUMNS, Paths, write_csv
@@ -75,3 +76,13 @@ def test_finalize_refuses_pending_then_fails_closed(paths, con):
     assert rows[CTX.unit_id]["status"] == "verified" and rows[CTX.unit_id]["verdict"] == "drift"
     assert rows[OTHER]["status"] == "fail_closed" and rows[OTHER]["verdict"] == "cant_tell"
     assert len(rows[OTHER]["label"]["failed_attempt_errors"]) == MAX_ATTEMPTS
+
+
+def test_relabel_subset_takes_positives_first_then_fills():
+    rows = [{"unit_id": f"p{i}", "status": "verified", "verdict": "drift"} for i in range(5)]
+    rows += [{"unit_id": f"n{i}", "status": "verified", "verdict": "neither"} for i in range(20)]
+    rows += [{"unit_id": "f", "status": "fail_closed", "verdict": "cant_tell"}]
+    chosen = relabel_subset(rows, n=10, max_positive=3)
+    assert len(chosen) == 10 and "f" not in chosen
+    assert sum(c.startswith("p") for c in chosen) == 3
+    assert chosen == relabel_subset(list(reversed(rows)), n=10, max_positive=3)

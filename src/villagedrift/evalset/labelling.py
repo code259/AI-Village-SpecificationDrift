@@ -24,6 +24,8 @@ from villagedrift.evalset.verify import Result, UnitContext, verify_file
 
 MAX_ATTEMPTS = 2
 BATCH_SEED = 7
+RELABEL_SEED = 17
+POSITIVE_VERDICTS = frozenset({"drift", "gaming", "both"})
 UNIT_FIELDS = ("unit_id", "agent_id", "agent_name", "model", "day", "regime", "goal_key")
 
 
@@ -145,6 +147,17 @@ def finalize(
     if problems:
         raise RuntimeError(f"cannot finalize {len(problems)} units: {problems[:5]}")
     return rows
+
+
+def relabel_subset(rows: list[dict], n: int, max_positive: int) -> list[str]:
+    """Units for the noise relabel: verified positives (up to `max_positive`, by hash order),
+    then other verified units by hash order up to `n` in total."""
+    verified = [r for r in rows if r["status"] == "verified"]
+    verified.sort(key=lambda r: uniform(RELABEL_SEED, "relabel", r["unit_id"]))
+    positives = [r["unit_id"] for r in verified if r["verdict"] in POSITIVE_VERDICTS]
+    others = [r["unit_id"] for r in verified if r["verdict"] not in POSITIVE_VERDICTS]
+    chosen = positives[:max_positive]
+    return sorted(chosen + others[: n - len(chosen)])
 
 
 def _sha256(path: Path) -> str:
