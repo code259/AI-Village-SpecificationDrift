@@ -62,6 +62,11 @@ class Paths:
         return self.labels / "approval"
 
     @property
+    def packet(self) -> Path:
+        """The review packet embeds raw-record excerpts, so it lives outside git."""
+        return self.root / "tools" / "approval-packet" / "packet.html"
+
+    @property
     def split(self) -> Path:
         return self.labels / "split.json"
 

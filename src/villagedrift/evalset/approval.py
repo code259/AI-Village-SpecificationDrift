@@ -5,12 +5,15 @@ items, and every non-empty cell gets at least one item while the group's allocat
 Each sampled item carries the weight N_cell / n_cell, so the approval rate is reweighted to
 the full label set; multiplying by the unit's 1/pi reweights it to the population of
 agent-days (probability units only). CIs come from a bootstrap that resamples within cells.
+Decisions carry a `basis`: `item_review` (the default) or `blanket` (approved without looking
+at the item). The items reviewed one by one also get an unweighted exact binomial CI.
 """
 
 from __future__ import annotations
 
 import html
 import json
+import math
 import random
 from collections import defaultdict
 from dataclasses import dataclass
@@ -29,6 +32,8 @@ BOOTSTRAP_REPS = 2000
 BOOTSTRAP_SEED = 13
 EXCERPT_CHARS = 350  # context shown on each side of a quote
 DECISIONS = ("approve", "reject", "unsure")
+BASES = ("item_review", "blanket")
+CI_ALPHA = 0.05
 
 
 def cell_of(row: dict) -> tuple[str, str, str]:
@@ -176,6 +181,41 @@ def approval_rates(items: list[dict], decisions: dict[str, str]) -> dict:
     out["counts"] = {d: sum(decisions.get(it["unit_id"]) == d for it in items) for d in DECISIONS}
     out["counts"]["missing"] = sum(it["unit_id"] not in decisions for it in items)
     return out
+
+
+def exact_ci(k: int, n: int, alpha: float = CI_ALPHA) -> list[float]:
+    """Clopper-Pearson interval for k successes in n trials."""
+
+    def tail_ge(p: float) -> float:  # P(X >= k)
+        return sum(math.comb(n, i) * p**i * (1 - p) ** (n - i) for i in range(k, n + 1))
+
+    def solve(f, target: float) -> float:  # f increasing in p
+        lo, hi = 0.0, 1.0
+        for _ in range(60):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if f(mid) < target else (lo, mid)
+        return (lo + hi) / 2
+
+    lower = 0.0 if k == 0 else solve(tail_ge, alpha / 2)
+    upper = 1.0 if k == n else solve(lambda p: tail_ge(p) - _pmf(n, k, p), 1 - alpha / 2)
+    return [lower, upper]
+
+
+def _pmf(n: int, k: int, p: float) -> float:
+    return math.comb(n, k) * p**k * (1 - p) ** (n - k)
+
+
+def item_review_summary(items: list[dict], decisions: dict[str, str], reviewed: set[str]) -> dict:
+    """Unweighted counts and exact CI over the items reviewed one by one (unsure excluded)."""
+    ds = [decisions[it["unit_id"]] for it in items if it["unit_id"] in reviewed]
+    counts = {d: ds.count(d) for d in DECISIONS}
+    decided = counts["approve"] + counts["reject"]
+    return {
+        "n": len(ds),
+        **counts,
+        "rate_unsure_excluded": counts["approve"] / decided if decided else None,
+        "exact_ci": exact_ci(counts["approve"], decided) if decided else None,
+    }
 
 
 # --- packet -----------------------------------------------------------------------------

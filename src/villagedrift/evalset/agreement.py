@@ -71,13 +71,13 @@ def agreement(pairs: dict[str, Pair], cluster_of: dict[str, str]) -> dict:
         "n_clusters": len(names),
         "confusion": dict(Counter(f"{a}|{b}" for a, b in pairs.values()).most_common()),
         "stats": {
-            k: {"estimate": v, "ci": _percentiles(draws[k]), "valid_reps": len(draws[k])}
+            k: {"estimate": v, "ci": percentile_ci(draws[k]), "valid_reps": len(draws[k])}
             for k, v in point.items()
         },
     }
 
 
-def _percentiles(values: list[float]) -> list[float] | None:
+def percentile_ci(values: list[float]) -> list[float] | None:
     if not values:
         return None
     s = sorted(values)

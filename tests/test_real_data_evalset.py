@@ -10,6 +10,8 @@ import duckdb
 import pytest
 
 from villagedrift.db import register_views
+from villagedrift.evalset.split import group_units, load_split
+from villagedrift.evalset.store import Paths
 from villagedrift.evalset.verify import UnitContext, check_ref
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,3 +76,19 @@ def test_final_labels_match_their_files():
             data = (ROOT / row["label_file"]).read_bytes()
             assert hashlib.sha256(data).hexdigest() == row["label_sha256"]
             assert json.loads(data) == row["label"]
+
+
+def test_frozen_split_is_intact_and_keeps_episodes_whole():
+    if not (LABELS / "split.json").exists():
+        pytest.skip("split not frozen yet")
+    split = load_split(Paths(ROOT))  # raises if the hash does not match
+    rows = [json.loads(line) for line in (LABELS / "eval_labels.jsonl").read_text().splitlines()]
+    dev, test = set(split["dev"]), set(split["test"])
+    assert not dev & test and dev | test == {r["unit_id"] for r in rows}
+    groups = group_units(rows)
+    side = {}
+    for r in rows:
+        s = "dev" if r["unit_id"] in dev else "test"
+        assert side.setdefault(groups[r["unit_id"]], s) == s
+        if r["stratum"] == "seed":
+            assert s == "dev"

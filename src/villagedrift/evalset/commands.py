@@ -16,10 +16,12 @@ from villagedrift.clock import day_start_utc
 from villagedrift.db import connect, register_views
 from villagedrift.evalset.agreement import agreement
 from villagedrift.evalset.approval import (
+    BASES,
     SAMPLE_COLUMNS,
     TOTAL_ITEMS,
     approval_rates,
     draw_items,
+    item_review_summary,
     render_item,
     render_packet,
     sample_rows,
@@ -33,6 +35,7 @@ from villagedrift.evalset.labelling import (
     verify_pass,
     write_jsonl,
 )
+from villagedrift.evalset.prevalence import prevalence
 from villagedrift.evalset.sampling import (
     DRAWS,
     draw_sample,
@@ -178,6 +181,15 @@ def finalize_labels(paths: Paths, brief: str, pass_name: str) -> None:
     log.info("wrote %d final labels to %s", len(rows), paths.final_labels)
 
 
+def prevalence_cmd(paths: Paths) -> None:
+    result = prevalence(read_jsonl(paths.final_labels))
+    out = paths.labels / "prevalence.json"
+    write_json(out, result)
+    write_run(paths, "prevalence", {"output": str(out.relative_to(paths.root)),
+                                    "n_units": result["n_units"]})  # fmt: skip
+    log.info("prevalence (any positive): %s", result["estimates"]["all/positive"])
+
+
 def relabel_units(paths: Paths, n: int, max_positive: int) -> None:
     ids = relabel_subset(read_jsonl(paths.final_labels), n, max_positive)
     out = paths.labels / "relabel_units.txt"
@@ -239,7 +251,8 @@ def packet(paths: Paths, total: int) -> None:
     ).hexdigest()[:16]
     counts = Counter(r["verdict"] for r in rows)
     headline = "Label set: " + ", ".join(f"{k} {v}" for k, v in counts.most_common()) + "."
-    out = paths.approval / "packet.html"
+    out = paths.packet
+    out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(render_packet(sections, packet_id, len(rows), headline))
     cells = dict(Counter("/".join(it.cell) for it in items))
     write_run(paths, "packet", {"packet_id": packet_id, "items": len(items), "cells": cells})
@@ -253,8 +266,15 @@ def approval(paths: Paths) -> None:
     expected = json.loads((paths.runs / "packet.json").read_text())["packet_id"]
     if raw["packet_id"] != expected:
         raise SystemExit(f"approvals.json is for packet {raw['packet_id']}, not {expected}")
-    decisions = {uid: d["decision"] for uid, d in raw["decisions"].items() if d.get("decision")}
+    decided = {uid: d for uid, d in raw["decisions"].items() if d.get("decision")}
+    decisions = {uid: d["decision"] for uid, d in decided.items()}
+    bases = {uid: d.get("basis", "item_review") for uid, d in decided.items()}
+    if unknown := set(bases.values()) - set(BASES):
+        raise SystemExit(f"approvals.json: unknown basis {sorted(unknown)}")
     rates = approval_rates(items, decisions)
+    rates["by_basis"] = dict(Counter(bases.values()))
+    reviewed = {uid for uid, b in bases.items() if b == "item_review"}
+    rates["item_review"] = item_review_summary(items, decisions, reviewed)
     write_json(paths.approval / "approval_rate.json", rates)
     write_run(paths, "approval", {"packet_id": expected, **rates["counts"]})
     log.info("approval (label set, unsure excluded): %s", rates["labelset_unsure_excluded"])
@@ -289,6 +309,7 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     fin = steps.add_parser("finalize", help="write labels/eval_labels.jsonl (fail-closed)")
     fin.add_argument("--brief", required=True)
     fin.add_argument("--pass", dest="pass_name", required=True)
+    steps.add_parser("prevalence", help="pi-weighted prevalence of drift and gaming")
     rel = steps.add_parser("relabel-units", help="pick the noise-relabel subset")
     rel.add_argument("--n", type=int, default=60)
     rel.add_argument("--max-positive", type=int, default=30)
@@ -313,6 +334,8 @@ def run(args: argparse.Namespace) -> None:
         verify(paths, args.brief, args.pass_name, args.quarantine)
     elif args.step == "finalize":
         finalize_labels(paths, args.brief, args.pass_name)
+    elif args.step == "prevalence":
+        prevalence_cmd(paths)
     elif args.step == "relabel-units":
         relabel_units(paths, args.n, args.max_positive)
     elif args.step == "agreement":

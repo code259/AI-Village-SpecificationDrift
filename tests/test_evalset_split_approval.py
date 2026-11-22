@@ -5,7 +5,14 @@ from collections import Counter
 import pytest
 
 from villagedrift.evalset.agreement import agreement, cohen_kappa, specific_agreement
-from villagedrift.evalset.approval import allocate, approval_rates, draw_items, sample_rows
+from villagedrift.evalset.approval import (
+    allocate,
+    approval_rates,
+    draw_items,
+    exact_ci,
+    item_review_summary,
+    sample_rows,
+)
 from villagedrift.evalset.split import (
     SealedTestError,
     build_split,
@@ -155,3 +162,22 @@ def test_approval_rate_reweights_and_handles_unsure():
     assert lo <= excl <= hi
     assert rates["counts"] == {"approve": 46, "reject": 3, "unsure": 1, "missing": 0}
     assert rates["by_verdict_group_unsure_excluded"]["positive"] == 1.0
+
+
+def test_exact_ci_matches_clopper_pearson():
+    assert exact_ci(10, 10) == pytest.approx([0.025 ** (1 / 10), 1.0], abs=1e-9)
+    assert exact_ci(0, 10) == pytest.approx([0.0, 1 - 0.025 ** (1 / 10)], abs=1e-9)
+    lo, hi = exact_ci(5, 10)  # published values for 5/10
+    assert (lo, hi) == pytest.approx((0.1871, 0.8129), abs=1e-4)
+
+
+def test_item_review_summary_counts_only_reviewed_items():
+    items = sample_rows(draw_items(label_set(), total=50))
+    decisions = {it["unit_id"]: "approve" for it in items}
+    reviewed = {it["unit_id"] for it in items[:10]}
+    decisions[items[0]["unit_id"]] = "unsure"
+    decisions[items[20]["unit_id"]] = "reject"  # not reviewed one by one: ignored
+    s = item_review_summary(items, decisions, reviewed)
+    assert (s["n"], s["approve"], s["unsure"], s["reject"]) == (10, 9, 1, 0)
+    assert s["rate_unsure_excluded"] == 1.0
+    assert s["exact_ci"] == pytest.approx(exact_ci(9, 9))
