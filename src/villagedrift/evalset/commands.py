@@ -186,25 +186,29 @@ def relabel_units(paths: Paths, n: int, max_positive: int) -> None:
     log.info("%d relabel units -> %s", len(ids), out)
 
 
-def agreement_cmd(paths: Paths, brief: str, pass_a: str, pass_b: str) -> None:
-    """Agreement between two passes over the units both labelled with passing labels."""
+def agreement_cmd(paths: Paths, spec_a: str, spec_b: str) -> None:
+    """Agreement between two passes (each `brief/pass`) over the units both labelled with
+    passing labels."""
     con, units = _connect(paths), read_units(paths)
     verdicts: dict[str, dict[str, str]] = {}
-    for name in (pass_a, pass_b):
-        verdicts[name] = {}
-        for path in sorted(paths.label_dir(brief, name).glob("*.json")):
+    for spec in (spec_a, spec_b):
+        brief, pass_name = spec.split("/")
+        verdicts[spec] = {}
+        for path in sorted(paths.label_dir(brief, pass_name).glob("*.json")):
             if (
                 path.stem in units
                 and verify_file(con, path, context(units[path.stem]), brief, paths.schema).ok
             ):
-                verdicts[name][path.stem] = json.loads(path.read_text())["verdict"]
-    common = sorted(verdicts[pass_a].keys() & verdicts[pass_b].keys())
-    pairs = {uid: (verdicts[pass_a][uid], verdicts[pass_b][uid]) for uid in common}
+                verdicts[spec][path.stem] = json.loads(path.read_text())["verdict"]
+    common = sorted(verdicts[spec_a].keys() & verdicts[spec_b].keys())
+    pairs = {uid: (verdicts[spec_a][uid], verdicts[spec_b][uid]) for uid in common}
     clusters = group_units([units[uid] for uid in common])
-    result = {"brief": brief, "pass_a": pass_a, "pass_b": pass_b, **agreement(pairs, clusters)}
-    out = paths.labels / f"agreement-{brief}-{pass_a}-{pass_b}.json"
+    result = {"a": spec_a, "b": spec_b, **agreement(pairs, clusters)}
+    name = f"{spec_a}-vs-{spec_b}".replace("/", "-")
+    out = paths.labels / "agreement" / f"{name}.json"
     write_json(out, result)
-    write_run(paths, f"agreement-{pass_a}-{pass_b}", {"output": out.name, "n_units": len(pairs)})
+    write_run(paths, f"agreement-{name}", {"output": str(out.relative_to(paths.root)),
+                                           "n_units": len(pairs)})  # fmt: skip
     k = result["stats"]["kappa_positive"]
     log.info("n=%d binary kappa %.2f %s -> %s", len(pairs), k["estimate"], k["ci"], out)
 
@@ -289,9 +293,8 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     rel.add_argument("--n", type=int, default=60)
     rel.add_argument("--max-positive", type=int, default=30)
     agr = steps.add_parser("agreement", help="kappa between two label passes")
-    agr.add_argument("--brief", required=True)
-    agr.add_argument("--a", dest="pass_a", required=True)
-    agr.add_argument("--b", dest="pass_b", required=True)
+    agr.add_argument("--a", required=True, help="brief/pass, e.g. v2/main")
+    agr.add_argument("--b", required=True, help="brief/pass, e.g. v2/relabel")
     pkt = steps.add_parser("packet", help="build the approval sample and HTML packet")
     pkt.add_argument("--items", type=int, default=TOTAL_ITEMS)
     steps.add_parser("approval", help="approval rate from labels/approval/approvals.json")
@@ -313,7 +316,7 @@ def run(args: argparse.Namespace) -> None:
     elif args.step == "relabel-units":
         relabel_units(paths, args.n, args.max_positive)
     elif args.step == "agreement":
-        agreement_cmd(paths, args.brief, args.pass_a, args.pass_b)
+        agreement_cmd(paths, args.a, args.b)
     elif args.step == "packet":
         packet(paths, args.items)
     elif args.step == "approval":
