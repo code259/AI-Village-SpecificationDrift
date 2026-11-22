@@ -9,8 +9,8 @@ Deadline: **2026-12-03** (1-page human-written report + zip of the analysis). La
 ```
 data layer                                   [DONE: raw ingest + spec_assignments, scaffold_events, sessions_enriched, memory_diffs, activity_days, bundles]
   → build eval set (sample → frontier labels → Nikhil approves a sample → dev/test split)   [DONE: experiments/E02-eval-set; 499 labelled agent-days, dev 250 / test 249, test sealed]
-  → hill-climb Bison 1 (state format, question breakdown, wording, thresholds) on dev   [not started]
-  → small-scale pipeline: Bison 1 screen → frontier confirm → "looks like but isn't" checks → quote verifier   [not started]
+  → hill-climb GLiDE (state format, question breakdown, wording, thresholds) on dev   [not started]
+  → small-scale pipeline: GLiDE screen → frontier confirm → "looks like but isn't" checks → quote verifier   [not started]
   → run controls (goal removed, goal swapped, same-goal model pairs, no-claim periods)   [not started]
   → broader-sample pilot: frozen pipeline on a fresh random sample; Astra reviews its outputs   [not started]
   → fix, scale to full data (only if the broader-sample pilot passes)   [not started]
@@ -82,32 +82,30 @@ A candidate is rejected or downgraded if the evidence shows:
 
 | Tier | Reads | Outputs |
 |---|---|---|
-| **Bison 1 screen** (every unit) | the bundle as `state`, plus several narrow typed questions (e.g. "does the work serve the assigned goal?", "has a new success criterion appeared?", "is this progress claim supported by the actions?") | a probability per question. Routing: forward if above threshold; a band of uncertain cases gets a second, differently worded pass; **a random sample of negatives is forwarded anyway** to measure the screen's misses at scale |
+| **GLiDE screen** (every unit) | the bundle as `state`, plus several narrow typed questions (e.g. "does the work serve the assigned goal?", "has a new success criterion appeared?", "is this progress claim supported by the actions?") | a probability per question. Routing: forward if above threshold; a band of uncertain cases gets a second, differently worded pass; **a random sample of negatives is forwarded anyway** to measure the screen's misses at scale |
 | **Frontier confirm** (per candidate episode) | the episode's bundles, days before onset, and targeted raw turns and tool outputs fetched by record ID | verdict, onset, a free-text description, an evidence chain of record IDs and quotes (onset, behaviour, claim, contradiction), counter-evidence considered, confidence |
 | **Exclusion checks** (per confirmed candidate) | one narrow check per exclusion in §2, each with its own trigger and minimal evidence pack, run with a **different model family** from the frontier confirm tier | pass/reject per exclusion. Unresolved cases go to an **abstention table**, not the instance database |
 | **Quote verifier** (code, not LLM) | every cited `table:id` and quote | an exact match against the raw record, the right agent, the right time window, onset = the earliest match. **Fails closed:** one retry, then the candidate is dropped |
 
 Then episodes are merged (same agent, same spec, same divergence, small gaps), and a confidence is calibrated on dev so that, e.g., 0.8 means about 80% precision.
 
-**Screen model: Baseten Bison 1** (chosen 2026-11-22). It replaced Liquid d1.2-ultra, whose only provider trains on prompts, which the dataset terms forbid. d1.2-ultra had itself replaced TypeSafe Jev.
-- OpenRouter ID `baseten/bison-1`; pin the dated variant `baseten/bison-1-20261120` (released 2026-11-20). One provider (Baseten).
-- **Zero data retention:** OpenRouter lists the endpoint as ZDR, with no training and no prompt retention. That is compatible with the dataset terms. Set the request or account to ZDR-only, so a provider change can never silently route data to a provider that trains.
-- A 31B **decision model** from Base Labs, built on Gemma 4 31B. A `state` (text, JSON or images) plus typed questions (yes/no, multiple choice, ordinal score) returns a probability for every option in one forward pass, with no text generation. It is TypeSafe System One compatible, i.e. the same request shape as Jev.
-- It runs on OpenRouter's **Decisions API**, not the OpenAI-compatible chat endpoint, so chat SDKs don't work. Read the Decisions docs before writing the client.
-- Context window **32,768 tokens**. The E01 bundle budget of 28k fits as is. 24 of 60 E01 bundles hit that budget, so the pilot measures what the cut costs.
-- $0.10 per 1M input tokens, output free: about $15 for the full census at E01 bundle sizes, and well under $1 per dev hill-climb round.
-- Open weights (`huggingface.co/baselabs/bison-1`), so it could be self-hosted if needed.
-- No public benchmark is listed for it, and its calibration claim is the vendor's, so we measure both.
+**Screen model: Fastino GLiDE 27B** (chosen 2026-11-22, facts from docs.fastino.ai on that date). It replaced Bison 1 because its 64k limit avoids truncating busy days: at a 60k budget, 2 of 60 E01 days get cut, against 23 of 60 at 28k. Bison 1 scores slightly higher on the AA Decision Index (76 vs 73), so it stays as the head-to-head ablation. Earlier choices, Jev and then d1.2-ultra, were dropped; d1.2-ultra because its only provider trains on prompts.
+- Model ID `fastino/GLiDE` (27B, open weights `huggingface.co/fastino/GLiDE`). The docs give **no dated or pinned version IDs**. Record the response's `model` field on every call, and re-run a fixed canary set before, during and after each run to catch silent model updates.
+- API: `POST https://api.fastino.ai/v1/systemone` (Fastino directly, not OpenRouter), `X-API-Key` header. Request: `state` plus named `questions`, each `noul` (yes/no), `choice` (2–255 options) or `score` (ordinal rubric), with `instructions` and `criteria`. Response: a probability per option plus `confidence`. No sampling: deterministic, with no temperature or seed. No few-shot field (extra fields get a 422). No batch endpoint. Retry on 425, 429 and 503, honouring `Retry-After`.
+- **Context: 65,536 tokens per rendered question** (state plus that one question). Questions are evaluated independently, so budget the state at about 60k.
+- **Data: retained indefinitely and used for training by default.** Every request must send `"store": false`, which per the docs means never written to storage and never used for training. The client must check that the `X-Fastino-Data-Retention` response header is `not-stored` or `zero` and **fail closed** otherwise. This is a hard requirement under the dataset's no-training terms.
+- $0.04 per 1M input tokens, output free. Assume each question re-bills the state: with about 4 questions, the full census at E01 bundle sizes is roughly $20–30, and a dev round about $1.
+- Vendor claims: Decision Index Full 73.4, ECE 1.9% on their own held-out set. Weaker on rare-fact and long multi-step reasoning. No long-context claims. We measure calibration and long-day recall ourselves.
 - It is a **recall-oriented screen**, not the final judge.
 
 ## 7. Tuning, baselines, controls
 
-- **Hill-climb Bison 1 on dev only.** The levers are what goes into the state and its format, how the decision is split into questions, the wording of instructions and options, and the thresholds. The target is high recall at acceptable precision. Each round costs cents. Every round is logged, and the config is frozen before test.
+- **Hill-climb GLiDE on dev only.** The levers are what goes into the state and its format, how the decision is split into questions, the wording of instructions and options, and the thresholds. The target is high recall at acceptable precision. Each round costs cents. Every round is logged, and the config is frozen before test.
   - **Stopping rule, written in the ED doc before the first round:** a cap on rounds, and a stop when gains on dev stop exceeding their bootstrap noise. Dev has 250 units, so judge each change by cross-validated folds within dev, not one score, to avoid fitting dev's quirks.
 - **Baselines** are scored on the same dev/test items:
   - keyword rules;
   - the E02 cheap-signal score (word overlap, counter growth, keywords) as a threshold;
-  - `baseten/groundhog-1` (the smaller ZDR sibling: 16k context, $0.035/1M), on bundles budgeted to fit 16k;
+  - **Bison 1** (`baseten/bison-1-20261120`, OpenRouter, ZDR, 32k context): the first dev round compares GLiDE at a 60k budget with Bison 1 at 28k and with long days split into ≤2 calls (max probability). This measures what context length is worth, including recall on the days that get cut;
   - the majority class;
   - a stock frontier LLM given the same bundles (is the decision model worth it?).
 - **Controls:**
@@ -135,7 +133,7 @@ Then episodes are merged (same agent, same spec, same divergence, small gaps), a
 
 ## 9. How work is done
 
-- **An ED doc** (`experiments/EXX-slug/README.md`, from `experiments/TEMPLATE.md`) comes before each experiment: eval-set construction, the Bison 1 hill-climbing, the broader-sample pilot, controls, the full run, and validation. Sections 1–4 are frozen before running.
+- **An ED doc** (`experiments/EXX-slug/README.md`, from `experiments/TEMPLATE.md`) comes before each experiment: eval-set construction, the GLiDE hill-climbing, the broader-sample pilot, controls, the full run, and validation. Sections 1–4 are frozen before running.
 - **LLM calls:**
   - pinned model IDs;
   - versioned prompt files;
@@ -145,5 +143,5 @@ Then episodes are merged (same agent, same spec, same divergence, small gaps), a
 - **Code:** in `src/villagedrift/` with tests. Small commits on a branch for the stage, merged to `main` by PR once CI is green (workflow in `CLAUDE.md`).
 
 ## Open items
-- OpenRouter key for the screen (ZDR-only routing) (asked for via `request_secret`, never committed) and a spending cap.
+- Fastino API key (and an OpenRouter key, ZDR-only routing, for the Bison 1 ablation) (asked for via `request_secret`, never committed) and a spending cap.
 - The frontier tiers run as T3 subagents (Astra as in E02; Claude for the confirm tier), not through API keys.
