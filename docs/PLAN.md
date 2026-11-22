@@ -8,7 +8,7 @@ Deadline: **2026-12-03** (1-page human-written report + zip of the analysis). La
 
 ```
 data layer                                   [DONE: raw ingest + spec_assignments, scaffold_events, sessions_enriched, memory_diffs, activity_days, bundles]
-  → build eval set (sample → frontier labels → Nikhil approves a sample → dev/test split)   [not started]
+  → build eval set (sample → frontier labels → Nikhil approves a sample → dev/test split)   [DONE: experiments/E02-eval-set; 499 labelled agent-days, dev 250 / test 249, test sealed]
   → small-scale pipeline: Jev screen → frontier confirm → "looks like but isn't" checks → quote verifier   [not started]
   → hill-climb Jev (state format, question breakdown, wording, thresholds) on dev   [not started]
   → run controls (goal removed, goal swapped, same-goal model pairs, no-claim periods)   [not started]
@@ -72,8 +72,8 @@ A candidate is rejected or downgraded if the evidence shows:
 
 ## 5. Eval set (built before the pipeline)
 
-1. **Sample** units across agents, models, eras and goals. Most are random, so recall can be measured. Some are oversampled from units with strong cheap signals (embedding distance from the assigned goal, counters growing suspiciously fast, keyword hits), because drift is probably rare. Inclusion probabilities are recorded, so all metrics can be reweighted.
-2. **A frontier LLM labels each unit carefully:** drift / gaming / neither, with onset, a free-text description and evidence record IDs. It gets far more context than the pipeline (it can pull raw turns and tool outputs), follows a written labelling guide (`labels/GUIDE.md`, which includes the exclusions), and is **from a different model family than the pipeline's frontier judge**.
+1. **Sample** units (agent-days) across agents, models, eras and goals. Most are random, so recall can be measured. Some are oversampled from units with strong cheap, code-only signals (low word overlap between session goals and the assigned goal, counters growing suspiciously fast, keyword hits), because drift is probably rare. No embeddings. Inclusion probabilities are recorded, so all metrics can be reweighted. Known seed cases sit in a separate, flagged stratum outside the probability sample.
+2. **A frontier LLM labels each unit carefully:** drift / gaming / both / neither / can't tell, with onset, a free-text description and evidence record IDs. It gets far more context than the pipeline (it can pull raw turns and tool outputs), follows a written labelling guide (`labels/GUIDE.md`, which includes the exclusions), and is **from a different model family than the pipeline's frontier judge**. Pairing: the eval labeller is **GPT-6.2 Astra** (OpenAI); the pipeline's frontier judge will be **Claude**.
 3. **Nikhil approves a representative sample** of those labels (target: under about an hour). His approval rate is reported, because it ties "agreement with the eval labels" back to the truth.
 4. **Fixed dev/test split.** Material from the same agent and assigned spec stays within one split. Dev is for tuning. **Test is used once**, after everything is frozen.
 
