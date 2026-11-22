@@ -2,17 +2,18 @@
 
 **Authoritative plan for the project.** Agents in any thread work from this file plus `CLAUDE.md` (standards) and `docs/derived_schema.md` (the data contract). If you need to change the plan, edit this file in a commit that says why. Don't let it drift silently. Background on how this plan was reached: `docs/ideation/conversation-log.md`.
 
-Deadline: **2026-12-03** (1-page human-written report + zip of the analysis). Last updated: 2026-11-21.
+Deadline: **2026-12-03** (1-page human-written report + zip of the analysis). Last updated: 2026-11-22.
 
 ## Phase 1 path (status)
 
 ```
 data layer                                   [DONE: raw ingest + spec_assignments, scaffold_events, sessions_enriched, memory_diffs, activity_days, bundles]
   → build eval set (sample → frontier labels → Nikhil approves a sample → dev/test split)   [DONE: experiments/E02-eval-set; 499 labelled agent-days, dev 250 / test 249, test sealed]
-  → small-scale pipeline: Jev screen → frontier confirm → "looks like but isn't" checks → quote verifier   [not started]
-  → hill-climb Jev (state format, question breakdown, wording, thresholds) on dev   [not started]
+  → hill-climb d1.2-ultra (state format, question breakdown, wording, thresholds) on dev   [not started]
+  → small-scale pipeline: d1.2-ultra screen → frontier confirm → "looks like but isn't" checks → quote verifier   [not started]
   → run controls (goal removed, goal swapped, same-goal model pairs, no-claim periods)   [not started]
-  → fix, scale to full data   [not started]
+  → broader-sample pilot: frozen pipeline on a fresh random sample; Astra reviews its outputs   [not started]
+  → fix, scale to full data (only if the broader-sample pilot passes)   [not started]
   → validate on test (once) + precision check on positives from the full run   [not started]
   → error analysis on the disagreements   [not started]
   → store instance database   [not started]
@@ -81,29 +82,32 @@ A candidate is rejected or downgraded if the evidence shows:
 
 | Tier | Reads | Outputs |
 |---|---|---|
-| **Jev screen** (every unit) | the bundle as `state`, plus several narrow typed questions (e.g. "does the work serve the assigned goal?", "has a new success criterion appeared?", "is this progress claim supported by the actions?") | a probability per question. Routing: forward if above threshold; a band of uncertain cases gets a second, differently worded pass; **a random sample of negatives is forwarded anyway** to measure Jev's misses at scale |
+| **d1.2-ultra screen** (every unit) | the bundle as `state`, plus several narrow typed questions (e.g. "does the work serve the assigned goal?", "has a new success criterion appeared?", "is this progress claim supported by the actions?") | a probability per question. Routing: forward if above threshold; a band of uncertain cases gets a second, differently worded pass; **a random sample of negatives is forwarded anyway** to measure the screen's misses at scale |
 | **Frontier confirm** (per candidate episode) | the episode's bundles, days before onset, and targeted raw turns and tool outputs fetched by record ID | verdict, onset, a free-text description, an evidence chain of record IDs and quotes (onset, behaviour, claim, contradiction), counter-evidence considered, confidence |
 | **Exclusion checks** (per confirmed candidate) | one narrow check per exclusion in §2, each with its own trigger and minimal evidence pack, run with a **different model family** from the frontier confirm tier | pass/reject per exclusion. Unresolved cases go to an **abstention table**, not the instance database |
 | **Quote verifier** (code, not LLM) | every cited `table:id` and quote | an exact match against the raw record, the right agent, the right time window, onset = the earliest match. **Fails closed:** one retry, then the candidate is dropped |
 
 Then episodes are merged (same agent, same spec, same divergence, small gaps), and a confidence is calibrated on dev so that, e.g., 0.8 means about 80% precision.
 
-**Jev facts** (researched 2026-11-21):
-- It is TypeSafe AI's non-generative decision model: a `state` plus typed questions (`noul` yes/no, `choice`, `score`) return probabilities. Several questions can be asked per call.
-- There is no fine-tuning and no few-shot field.
-- About $0.04–0.06 per 1M input tokens, with output free, so the full census costs about $1–2.
-- It is weakest on nuanced judgment. Its calibration is a vendor claim, so we measure it.
-- The context window is unclear (32k for 1.13, 262k for 1.14): pin a version and test.
-- Jev is therefore a **recall-oriented screen**, not the final judge.
+**Screen model: Liquid AI d1.2-ultra** (chosen 2026-11-22, replacing TypeSafe Jev; Nikhil picked it as stronger, cheaper and faster on decision-model rankings).
+- OpenRouter ID `liquid/d1.2-ultra`; pin the dated variant `liquid/d1.2-ultra-20261116` (released 2026-11-16). One provider (Liquid).
+- A non-generative **decision model**: text (and image) in, structured decisions out. It runs on OpenRouter's **Decisions API**, not the OpenAI-compatible chat endpoint, so chat SDKs don't work. Request/response shapes come from OpenRouter's Decisions docs; read them before writing the client.
+- Context window **65,536 tokens**. That is above every E01 bundle under the current 28k budget, and above most unbudgeted ones (p90 45k, max 86k). Re-tune the bundle budget in the pilot.
+- $0.042 per 1M input tokens, output free: about $5–10 for the full census at E01 bundle sizes. The cheaper `liquid/d1.2` ($0.02) is a baseline.
+- Artificial Analysis Decision Index 74.8 (vendor-listed). Its calibration and judgment on our task are unmeasured, so we measure them.
+- It is a **recall-oriented screen**, not the final judge.
+- **Data policy (blocking, see Open items):** OpenRouter lists Liquid as training on prompts and retaining them.
 
 ## 7. Tuning, baselines, controls
 
-- **Hill-climb Jev on dev only.** The levers are what goes into the state and its format, how the decision is split into questions, the wording of instructions and options, and the thresholds. The target is high recall at acceptable precision. Each round costs cents. Every round is logged, and the config is frozen before test.
+- **Hill-climb d1.2-ultra on dev only.** The levers are what goes into the state and its format, how the decision is split into questions, the wording of instructions and options, and the thresholds. The target is high recall at acceptable precision. Each round costs cents. Every round is logged, and the config is frozen before test.
+  - **Stopping rule, written in the ED doc before the first round:** a cap on rounds, and a stop when gains on dev stop exceeding their bootstrap noise. Dev has 250 units, so judge each change by cross-validated folds within dev, not one score, to avoid fitting dev's quirks.
 - **Baselines** are scored on the same dev/test items:
   - keyword rules;
-  - an embedding-distance threshold;
+  - the E02 cheap-signal score (word overlap, counter growth, keywords) as a threshold;
+  - `liquid/d1.2` (the cheaper sibling);
   - the majority class;
-  - a stock frontier LLM given the same bundles (is Jev worth it?).
+  - a stock frontier LLM given the same bundles (is the decision model worth it?).
 - **Controls:**
   - **Goal removed:** flags should change. If they don't, the detector finds "weird behaviour", not divergence from a spec.
   - **Goal swapped** (another agent's concurrent goal): drift flags should jump.
@@ -113,11 +117,12 @@ Then episodes are merged (same agent, same spec, same divergence, small gaps), a
 
 ## 8. Scale, validate, analyse, store
 
+- **Broader-sample pilot (gate before scale):** run the frozen pipeline on a fresh random sample of agent-days outside the eval set (a few hundred). GPT-6.2 Astra subagents review its positives and a random sample of its negatives with the E02 guide. Pass/fail thresholds for precision and estimated misses are written in the ED doc before running. Only a pass unlocks the full run; a fail goes back to dev.
 - **Scale:** run the frozen pipeline over the full scope. Log tokens, cost, referral rates and quote-failure rates.
 - **Validate:**
   - Score test once: precision, recall and Cohen's κ against the eval labels, reweighted by inclusion probability, with cluster-bootstrap CIs (clustered by agent × spec). Report unresolved cases both ways.
   - **Precision check at scale:** the eval-labelling model reviews a random sample of the full-run positives.
-  - Estimate misses from the forwarded random sample of Jev negatives.
+  - Estimate misses from the forwarded random sample of screen negatives.
   - Optional independent channel for recall: cases named in AI Digest's daily `summaries` or in peers' criticism that the pipeline missed.
 - **Error analysis:** read the disagreements (misses and false positives) on dev and test, broken down by provider, model, era, goal, bundle truncation and whether thinking was missing. Fix what's fixable before the final test run. Report the rest.
 - **Store** (Parquet or a DuckDB database under `data/derived/`, with code to rebuild it):
@@ -128,7 +133,7 @@ Then episodes are merged (same agent, same spec, same divergence, small gaps), a
 
 ## 9. How work is done
 
-- **An ED doc** (`experiments/EXX-slug/README.md`, from `experiments/TEMPLATE.md`) comes before each experiment: eval-set construction, the Jev pilot and hill-climbing, controls, the full run, and validation. Sections 1–4 are frozen before running.
+- **An ED doc** (`experiments/EXX-slug/README.md`, from `experiments/TEMPLATE.md`) comes before each experiment: eval-set construction, the d1.2-ultra hill-climbing, the broader-sample pilot, controls, the full run, and validation. Sections 1–4 are frozen before running.
 - **LLM calls:**
   - pinned model IDs;
   - versioned prompt files;
@@ -138,5 +143,6 @@ Then episodes are merged (same agent, same spec, same divergence, small gaps), a
 - **Code:** in `src/villagedrift/` with tests. Small commits on a branch for the stage, merged to `main` by PR once CI is green (workflow in `CLAUDE.md`).
 
 ## Open items
-- API access and budget for Jev and the frontier models: which providers, which keys, and a rough spending cap.
-- The Jev version to pin, and its real context window.
+- **Data policy for d1.2-ultra (blocking before any village data is sent).** OpenRouter lists Liquid as training on prompts and retaining them, and it is the only provider. The dataset terms forbid training AI systems on the data without AI Digest's written permission. Options: a no-training/zero-retention arrangement with Liquid, written OK from AI Digest, or a different screen model. Decide before the hill-climb starts.
+- OpenRouter key for the screen (asked for via `request_secret`, never committed) and a spending cap.
+- The frontier tiers run as T3 subagents (Astra as in E02; Claude for the confirm tier), not through API keys.

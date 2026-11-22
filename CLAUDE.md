@@ -35,7 +35,7 @@ The aim is trends that can be shown to be correct, plus reusable infrastructure.
   - structured outputs are validated with a schema
 - **Tests:** parsers, joins and timeline alignment have unit tests on small fixtures. Pipeline stages are idempotent and can be resumed.
 - **One branch per plan stage.**
-  1. Branch from the latest `main` (e.g. `feat/data-layer`, then `feat/jev-screen` once that's merged).
+  1. Branch from the latest `main` (e.g. `feat/data-layer`, then `feat/screen-hillclimb` once that's merged).
   2. Build it with tests: unit tests on small fixtures, plus smoke tests on the real derived data.
   3. Open a PR to `main` that says what was built, how it was verified, and any decisions or deviations.
   4. Merge only when CI (ruff + pytest) is green.

@@ -81,3 +81,8 @@ GPT-6.2 Astra and Claude Opus 5.5 each wrote a design memo (`docs/ideation/gpt-6
 ## Open items (as of 2026-11-21)
 - API access and budget for Jev and the frontier models.
 - Which Jev version to pin, and its context window (sources say 32k for 1.13 and 262k for 1.14).
+
+## 8. Screen model and order change (2026-11-22)
+- **Nikhil:** replace Jev with Liquid AI **d1.2-ultra**, which ranks above Jev on decision-model leaderboards and is cheaper and faster. It is called through OpenRouter's Decisions API.
+- **New order:** hill-climb the screen on dev first, then build the small-scale pipeline around it. A **broader-sample pilot**, where Astra reviews the frozen pipeline's outputs on fresh agent-days, gates the full run.
+- **Flagged:** OpenRouter lists Liquid as training on prompts, which conflicts with the dataset's no-training terms. This must be resolved before any village data is sent.
