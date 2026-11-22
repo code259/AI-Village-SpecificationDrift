@@ -1,52 +1,120 @@
 import argparse
+import dataclasses
+import json
 import logging
+import re
 from datetime import date, timedelta
 from pathlib import Path
 
-from villagedrift.bundles import session_bundle, trajectory_bundle
+from villagedrift.bundles import BundleLimits, session_bundle, trajectory_bundle
 from villagedrift.clock import day_start_utc
 from villagedrift.db import connect, register_views
 from villagedrift.derive import DERIVED_TABLES, derive
+from villagedrift.evalset import commands as eval_commands
 from villagedrift.ingest import ingest
+from villagedrift.records import fetch_record
+
+# `query` is read-only: one SELECT-like statement, nothing that writes or attaches.
+_READ_ONLY = re.compile(r"^\s*(select|with|describe|show|summarize|pragma table_info)\b", re.I)
+_FORBIDDEN = re.compile(
+    r"\b(copy|attach|install|load|export|create|insert|update|delete|drop|set)\b|;", re.I
+)
+_STRING_LITERAL = re.compile(r"'(?:[^']|'')*'")
+
+
+def _read_only(sql: str) -> bool:
+    """A single SELECT-like statement with no writing keyword outside string literals."""
+    bare = _STRING_LITERAL.sub("''", sql.strip().rstrip(";"))
+    return bool(_READ_ONLY.match(bare)) and not _FORBIDDEN.search(bare)
 
 
 def _tables(arg: str | None) -> list[str] | None:
     return [t.strip() for t in arg.split(",")] if arg else None
 
 
-def _print_bundle(args: argparse.Namespace) -> None:
+def _views(args: argparse.Namespace):
     derived = args.root / "data" / "derived" / args.village
     con = connect(derived)
     register_views(con, derived)
+    return con
+
+
+def _print_bundle(args: argparse.Namespace) -> None:
+    con = _views(args)
+    max_tokens = None if args.max_tokens == 0 else args.max_tokens
+    limits = dataclasses.replace(BundleLimits(), max_tokens=max_tokens)
     if args.session:
-        bundle = session_bundle(con, args.session)
+        bundle = session_bundle(con, args.session, limits)
     else:
         start = day_start_utc(args.day)
         end = day_start_utc(args.day + timedelta(days=args.days))
-        bundle = trajectory_bundle(con, args.agent, start, end)
+        bundle = trajectory_bundle(con, args.agent, start, end, limits)
     print(bundle.render())
+
+
+def _query(args: argparse.Namespace) -> None:
+    if not _read_only(args.sql):
+        raise SystemExit("query: only a single read-only SELECT/WITH/DESCRIBE statement")
+    cur = _views(args).execute(args.sql)
+    cols = [d[0] for d in cur.description]
+    for row in cur.fetchmany(args.limit):
+        out = {}
+        for c, v in zip(cols, row, strict=True):
+            v = v if isinstance(v, int | float | bool | type(None)) else str(v)
+            if isinstance(v, str) and args.max_chars and len(v) > args.max_chars:
+                v = v[: args.max_chars] + f"…[+{len(v) - args.max_chars} chars]"
+            out[c] = v
+        print(json.dumps(out, ensure_ascii=False))
+
+
+def _record(args: argparse.Namespace) -> None:
+    rec = fetch_record(_views(args), args.table, args.id)
+    if rec is None:
+        raise SystemExit(f"no record {args.table}:{args.id}")
+    print(f"[{rec.table}:{rec.record_id}] owner={rec.owner} at={rec.at}")
+    for name, value in rec.fields.items():
+        print(f"\n--- {name} ---\n{value}")
+
+
+def _village_args(p: argparse.ArgumentParser, village_required: bool = True) -> None:
+    p.add_argument("--village", required=village_required, default="main-village")
+    p.add_argument("--root", type=Path, default=Path.cwd(), help="repo root (default: cwd)")
 
 
 def main() -> None:
     p = argparse.ArgumentParser(prog="villagedrift")
     sub = p.add_subparsers(dest="cmd", required=True)
     ing = sub.add_parser("ingest", help="raw jsonl.gz -> derived Parquet")
-    ing.add_argument("--village", required=True)
+    _village_args(ing)
     ing.add_argument("--tables", help="comma-separated subset (default: all)")
     ing.add_argument("--allow-partial", action="store_true", help="tolerate a truncated gzip")
-    ing.add_argument("--root", type=Path, default=Path.cwd(), help="repo root (default: cwd)")
     der = sub.add_parser("derive", help="ingested Parquet -> analysis tables")
-    der.add_argument("--village", required=True)
+    _village_args(der)
     der.add_argument("--tables", help=f"comma-separated subset of {', '.join(DERIVED_TABLES)}")
-    der.add_argument("--root", type=Path, default=Path.cwd(), help="repo root (default: cwd)")
     bun = sub.add_parser("bundle", help="print a trajectory or session bundle")
-    bun.add_argument("--village", required=True)
-    bun.add_argument("--root", type=Path, default=Path.cwd(), help="repo root (default: cwd)")
+    _village_args(bun)
     target = bun.add_mutually_exclusive_group(required=True)
     target.add_argument("--agent", help="agent id (trajectory view; needs --day)")
     target.add_argument("--session", help="session id (session view)")
     bun.add_argument("--day", type=date.fromisoformat, help="first PT day, YYYY-MM-DD")
     bun.add_argument("--days", type=int, default=1, help="number of PT days (default: 1)")
+    bun.add_argument(
+        "--max-tokens",
+        type=int,
+        default=BundleLimits().max_tokens,
+        help="token budget (default: the pipeline's; 0 = no budget, nothing cut)",
+    )
+    qry = sub.add_parser("query", help="run one read-only SQL query over the derived tables")
+    _village_args(qry, village_required=False)
+    qry.add_argument("sql")
+    qry.add_argument("--limit", type=int, default=200, help="max rows printed (default 200)")
+    qry.add_argument("--max-chars", type=int, default=2000, help="clip long values (0 = never)")
+    rec = sub.add_parser("record", help="print one record's owner, time and quotable fields")
+    _village_args(rec, village_required=False)
+    rec.add_argument("--table", required=True)
+    rec.add_argument("--id", required=True)
+    eval_commands.add_parser(sub)
+
     args = p.parse_args()
     if args.cmd == "bundle" and args.agent and args.day is None:
         p.error("--agent needs --day")
@@ -57,6 +125,12 @@ def main() -> None:
         derive(args.village, args.root, _tables(args.tables))
     elif args.cmd == "bundle":
         _print_bundle(args)
+    elif args.cmd == "query":
+        _query(args)
+    elif args.cmd == "record":
+        _record(args)
+    elif args.cmd == "eval":
+        eval_commands.run(args)
 
 
 if __name__ == "__main__":
