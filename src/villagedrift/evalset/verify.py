@@ -100,14 +100,14 @@ def consistency_errors(label: dict, ctx: UnitContext, brief: str) -> list[str]:
 def evidence_errors(con: duckdb.DuckDBPyConnection, label: dict, ctx: UnitContext) -> list[str]:
     errs: list[str] = []
     for i, item in enumerate(label["supporting_evidence"]):
-        errs += _ref_errors(con, ctx, item, item["role"], f"supporting_evidence[{i}]")[1]
+        errs += check_ref(con, ctx, item, item["role"], f"supporting_evidence[{i}]")[1]
     for i, finding in enumerate(label["findings"]):
         where = f"findings[{i}]"
-        onset, onset_errs = _ref_errors(con, ctx, finding["onset"], "onset", f"{where}.onset")
+        onset, onset_errs = check_ref(con, ctx, finding["onset"], "onset", f"{where}.onset")
         errs += onset_errs
         owned_times, on_day_roles = [], set()
         for j, item in enumerate(finding["evidence"]):
-            rec, item_errs = _ref_errors(con, ctx, item, item["role"], f"{where}.evidence[{j}]")
+            rec, item_errs = check_ref(con, ctx, item, item["role"], f"{where}.evidence[{j}]")
             errs += item_errs
             if rec is None or item_errs or rec.at is None:
                 continue
@@ -124,7 +124,7 @@ def evidence_errors(con: duckdb.DuckDBPyConnection, label: dict, ctx: UnitContex
     return errs
 
 
-def _ref_errors(
+def check_ref(
     con: duckdb.DuckDBPyConnection, ctx: UnitContext, ref: dict, role: str, where: str
 ) -> tuple[Record | None, list[str]]:
     table, rid, quote = ref["table"], ref["id"], ref["quote"]
