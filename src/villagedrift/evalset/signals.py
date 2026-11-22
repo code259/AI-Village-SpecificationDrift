@@ -46,6 +46,9 @@ STOPWORDS = frozenset(
     up we what whatever which will with would you your agent agents assigned village ai
     choose begin holiday please prefer""".split()
 )
+# Matched against the *stemmed* label, so plural units whose stem differs ("lines" -> "lin",
+# "bytes", "tokens", "chars") are not filtered. Found after the E02 draw; kept so that
+# `villagedrift eval sample` reproduces the frozen sample (see E02 Deviations).
 COUNTER_LABEL_STOP = frozenset(
     """am pm pt utc et min mins minutes sec secs seconds hours hrs ms day days week weeks
     chars characters bytes lines tokens kb mb gb px turns sessions times and the of to in

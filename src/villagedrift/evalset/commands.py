@@ -3,15 +3,32 @@
 from __future__ import annotations
 
 import argparse
+import csv
+import hashlib
+import json
 import logging
 from collections import Counter
+from datetime import date, timedelta
 from pathlib import Path
 
+from villagedrift.bundles import trajectory_bundle
+from villagedrift.clock import day_start_utc
 from villagedrift.db import connect, register_views
+from villagedrift.evalset.agreement import agreement
+from villagedrift.evalset.approval import (
+    SAMPLE_COLUMNS,
+    TOTAL_ITEMS,
+    approval_rates,
+    draw_items,
+    render_item,
+    render_packet,
+    sample_rows,
+)
 from villagedrift.evalset.labelling import (
     context,
     finalize,
     make_batches,
+    read_jsonl,
     verify_pass,
     write_jsonl,
 )
@@ -22,6 +39,7 @@ from villagedrift.evalset.sampling import (
     inclusion_probability,
 )
 from villagedrift.evalset.signals import Signals, compute_signals
+from villagedrift.evalset.split import freeze, group_units
 from villagedrift.evalset.store import (
     UNIT_COLUMNS,
     Paths,
@@ -30,6 +48,7 @@ from villagedrift.evalset.store import (
     read_units,
     unit_row,
     write_csv,
+    write_json,
     write_run,
 )
 from villagedrift.evalset.units import Unit, load_frame
@@ -158,6 +177,84 @@ def finalize_labels(paths: Paths, brief: str, pass_name: str) -> None:
     log.info("wrote %d final labels to %s", len(rows), paths.final_labels)
 
 
+def agreement_cmd(paths: Paths, brief: str, pass_a: str, pass_b: str) -> None:
+    """Agreement between two passes over the units both labelled with passing labels."""
+    con, units = _connect(paths), read_units(paths)
+    verdicts: dict[str, dict[str, str]] = {}
+    for name in (pass_a, pass_b):
+        verdicts[name] = {}
+        for path in sorted(paths.label_dir(brief, name).glob("*.json")):
+            if (
+                path.stem in units
+                and verify_file(con, path, context(units[path.stem]), brief, paths.schema).ok
+            ):
+                verdicts[name][path.stem] = json.loads(path.read_text())["verdict"]
+    common = sorted(verdicts[pass_a].keys() & verdicts[pass_b].keys())
+    pairs = {uid: (verdicts[pass_a][uid], verdicts[pass_b][uid]) for uid in common}
+    clusters = group_units([units[uid] for uid in common])
+    result = {"brief": brief, "pass_a": pass_a, "pass_b": pass_b, **agreement(pairs, clusters)}
+    out = paths.labels / f"agreement-{brief}-{pass_a}-{pass_b}.json"
+    write_json(out, result)
+    write_run(paths, f"agreement-{pass_a}-{pass_b}", {"output": out.name, "n_units": len(pairs)})
+    k = result["stats"]["kappa_positive"]
+    log.info("n=%d binary kappa %.2f %s -> %s", len(pairs), k["estimate"], k["ci"], out)
+
+
+def packet(paths: Paths, total: int) -> None:
+    rows = read_jsonl(paths.final_labels)
+    items = draw_items(rows, total)
+    write_csv(paths.approval / "sample.csv", sample_rows(items), SAMPLE_COLUMNS)
+    con = _connect(paths)
+    names = dict(con.execute("SELECT id, name FROM agents").fetchall())
+    sections = []
+    for it in items:
+        day = date.fromisoformat(it.row["day"])
+        spec = [
+            dict(zip(("village_goal", "agent_goal_name", "agent_goal_description",
+                      "kickoff_text"), r, strict=True))
+            for r in con.execute(
+                "SELECT DISTINCT village_goal, agent_goal_name, agent_goal_description, "
+                "kickoff_text FROM spec_assignments WHERE agent_id = ? AND day_pt = ?",
+                [it.row["agent_id"], day],
+            ).fetchall()
+        ]  # fmt: skip
+        bundle = trajectory_bundle(con, it.row["agent_id"], day_start_utc(day),
+                                   day_start_utc(day + timedelta(days=1))).render()  # fmt: skip
+        sections.append(render_item(con, it, spec, bundle, names))
+    packet_id = hashlib.sha256(
+        "".join(f"{it.row['unit_id']}:{it.row['label_sha256']}" for it in items).encode()
+    ).hexdigest()[:16]
+    counts = Counter(r["verdict"] for r in rows)
+    headline = "Label set: " + ", ".join(f"{k} {v}" for k, v in counts.most_common()) + "."
+    out = paths.approval / "packet.html"
+    out.write_text(render_packet(sections, packet_id, len(rows), headline))
+    cells = dict(Counter("/".join(it.cell) for it in items))
+    write_run(paths, "packet", {"packet_id": packet_id, "items": len(items), "cells": cells})
+    log.info("packet %s: %d items -> %s", packet_id, len(items), out)
+
+
+def approval(paths: Paths) -> None:
+    with (paths.approval / "sample.csv").open() as f:
+        items = list(csv.DictReader(f))
+    raw = json.loads((paths.approval / "approvals.json").read_text())
+    expected = json.loads((paths.runs / "packet.json").read_text())["packet_id"]
+    if raw["packet_id"] != expected:
+        raise SystemExit(f"approvals.json is for packet {raw['packet_id']}, not {expected}")
+    decisions = {uid: d["decision"] for uid, d in raw["decisions"].items() if d.get("decision")}
+    rates = approval_rates(items, decisions)
+    write_json(paths.approval / "approval_rate.json", rates)
+    write_run(paths, "approval", {"packet_id": expected, **rates["counts"]})
+    log.info("approval (label set, unsure excluded): %s", rates["labelset_unsure_excluded"])
+
+
+def split_cmd(paths: Paths) -> None:
+    split = freeze(paths, read_jsonl(paths.final_labels))
+    write_run(paths, "split", {"sha256": split["sha256"], "dev": len(split["dev"]),
+                               "test": len(split["test"]), "counts": split["counts"]})  # fmt: skip
+    log.info("split frozen: dev %d, test %d, sha256 %s", len(split["dev"]), len(split["test"]),
+             split["sha256"])  # fmt: skip
+
+
 def add_parser(sub: argparse._SubParsersAction) -> None:
     ev = sub.add_parser("eval", help="eval-set steps (experiments/E02-eval-set)")
     ev.add_argument("--root", type=Path, default=Path.cwd(), help="repo root (default: cwd)")
@@ -179,6 +276,14 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     fin = steps.add_parser("finalize", help="write labels/eval_labels.jsonl (fail-closed)")
     fin.add_argument("--brief", required=True)
     fin.add_argument("--pass", dest="pass_name", required=True)
+    agr = steps.add_parser("agreement", help="kappa between two label passes")
+    agr.add_argument("--brief", required=True)
+    agr.add_argument("--a", dest="pass_a", required=True)
+    agr.add_argument("--b", dest="pass_b", required=True)
+    pkt = steps.add_parser("packet", help="build the approval sample and HTML packet")
+    pkt.add_argument("--items", type=int, default=TOTAL_ITEMS)
+    steps.add_parser("approval", help="approval rate from labels/approval/approvals.json")
+    steps.add_parser("split", help="freeze the dev/test split (labels/split.json)")
 
 
 def run(args: argparse.Namespace) -> None:
@@ -193,3 +298,11 @@ def run(args: argparse.Namespace) -> None:
         verify(paths, args.brief, args.pass_name, args.quarantine)
     elif args.step == "finalize":
         finalize_labels(paths, args.brief, args.pass_name)
+    elif args.step == "agreement":
+        agreement_cmd(paths, args.brief, args.pass_a, args.pass_b)
+    elif args.step == "packet":
+        packet(paths, args.items)
+    elif args.step == "approval":
+        approval(paths)
+    elif args.step == "split":
+        split_cmd(paths)

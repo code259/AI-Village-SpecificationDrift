@@ -103,3 +103,25 @@ def quote_field(record: Record, quote: str) -> str | None:
         if q in norm_text(value):
             return name
     return None
+
+
+def locate(text: str, quote: str) -> tuple[int, int] | None:
+    """Span of `quote` in `text` for display, matching like `norm_text` except NFKC (kept
+    out so offsets map back to the original). None if not found that way."""
+    chars, index = [], []
+    prev_space = True
+    for i, ch in enumerate(text.translate(_QUOTE_CHARS)):
+        if ch.isspace():
+            if prev_space:
+                continue
+            ch, prev_space = " ", True
+        else:
+            prev_space = False
+        chars.append(ch.lower())
+        index.append(i)
+    hay = "".join(chars)
+    needle = _SPACE.sub(" ", quote.translate(_QUOTE_CHARS)).strip().lower()
+    pos = hay.find(needle) if needle else -1
+    if pos < 0:
+        return None
+    return index[pos], index[pos + len(needle) - 1] + 1
