@@ -13,6 +13,7 @@ from villagedrift.derive import DERIVED_TABLES, derive
 from villagedrift.evalset import commands as eval_commands
 from villagedrift.ingest import ingest
 from villagedrift.records import fetch_record
+from villagedrift.screen import commands as screen_commands
 
 # `query` is read-only: one SELECT-like statement, nothing that writes or attaches.
 _READ_ONLY = re.compile(r"^\s*(select|with|describe|show|summarize|pragma table_info)\b", re.I)
@@ -114,6 +115,7 @@ def main() -> None:
     rec.add_argument("--table", required=True)
     rec.add_argument("--id", required=True)
     eval_commands.add_parser(sub)
+    screen_commands.add_parser(sub)
 
     args = p.parse_args()
     if args.cmd == "bundle" and args.agent and args.day is None:
@@ -131,6 +133,8 @@ def main() -> None:
         _record(args)
     elif args.cmd == "eval":
         eval_commands.run(args)
+    elif args.cmd == "screen":
+        screen_commands.run_command(args)
 
 
 if __name__ == "__main__":

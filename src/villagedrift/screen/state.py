@@ -1,0 +1,169 @@
+"""The `state` a decision model reads for one unit (agent x PT day): its trajectory bundle,
+rendered under a token budget, optionally split along a session boundary into two calls.
+
+Rendered states are cached on disk, keyed by the state config and the source of the code
+that renders them, because rendering a busy day takes about a second.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import json
+import os
+import re
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import duckdb
+
+from villagedrift import bundles
+from villagedrift.bundles import CHARS_PER_TOKEN, Bundle, BundleLimits, trajectory_bundle
+from villagedrift.clock import day_start_utc
+
+# Sections whose lines are dated inside the unit's window; the split balances their size.
+WINDOW_SECTIONS = frozenset({"sessions", "memory_spec", "memory_metrics", "memory", "chat",
+                             "outside", "peers"})  # fmt: skip
+RENDER_VERSION = "r1"
+_RECORD_REF = re.compile(r"\[([a-z_]+):([0-9a-f-]{36}|[^\]\s]+)\]")
+
+
+@dataclass(frozen=True)
+class StateConfig:
+    budget_tokens: int | None  # estimated tokens (chars / 4); None = no budget
+    max_parts: int = 1  # 2 = split days over budget along a session boundary
+    short_ids: bool = False  # replace `[table:uuid]` refs with short per-state numbers
+
+    def key(self) -> str:
+        return json.dumps(dataclasses.asdict(self), sort_keys=True)
+
+
+@dataclass(frozen=True)
+class StatePart:
+    text: str
+    est_tokens: int
+    truncated: bool  # the budget cut at least one item
+    start: str
+    end: str
+
+
+@dataclass(frozen=True)
+class UnitState:
+    unit_id: str
+    parts: list[StatePart]
+    unbudgeted_tokens: int  # size of the full day's bundle with nothing cut
+
+    @property
+    def over_budget(self) -> bool:
+        return any(p.truncated for p in self.parts) or len(self.parts) > 1
+
+
+def est_tokens(text: str) -> int:
+    return len(text) // CHARS_PER_TOKEN
+
+
+def shorten_ids(text: str) -> str:
+    """`[table:<uuid>]` -> `[table#n]`, numbered in order of first appearance. Saves about a
+    fifth of a bundle's tokens; the mapping is not needed by the screen."""
+    numbers: dict[str, int] = {}
+
+    def sub(m: re.Match) -> str:
+        n = numbers.setdefault(m.group(0), len(numbers) + 1)
+        return f"[{m.group(1)}#{n}]"
+
+    return _RECORD_REF.sub(sub, text)
+
+
+def choose_split(
+    stamped: list[tuple[datetime, int]], boundaries: list[datetime]
+) -> datetime | None:
+    """The session start (other than the first) that best balances the dated text before
+    and after it. `stamped` holds (timestamp, chars) per line; None when no boundary."""
+    candidates = sorted(boundaries)[1:]
+    if not candidates:
+        return None
+    total = sum(size for _, size in stamped)
+
+    def imbalance(t: datetime) -> int:
+        before = sum(size for at, size in stamped if at < t)
+        return abs(2 * before - total)
+
+    return min(candidates, key=imbalance)
+
+
+def _stamped_lines(bundle: Bundle) -> tuple[list[tuple[datetime, int]], list[datetime]]:
+    """(timestamp, chars) for each window line, undated lines taking their group's first
+    timestamp, plus the session start times."""
+    group_at: dict[tuple[str, str], datetime] = {}
+    stamped, starts = [], []
+    for ln in bundle.lines:
+        if ln.section not in WINDOW_SECTIONS:
+            continue
+        key = (ln.section, ln.group or ln.record_id)
+        at = ln.at or group_at.get(key)
+        if at is None:
+            continue
+        group_at.setdefault(key, at)
+        stamped.append((at, len(ln.render()) + 1))
+        if ln.section == "sessions" and ln.at is not None and ln.text.startswith(("Goal:", "×")):
+            starts.append(ln.at)
+    return stamped, starts
+
+
+def render_unit(
+    con: duckdb.DuckDBPyConnection, unit_id: str, agent_id: str, day: date, cfg: StateConfig
+) -> UnitState:
+    start, end = day_start_utc(day), day_start_utc(day + timedelta(days=1))
+    full = trajectory_bundle(con, agent_id, start, end, _limits(None))
+    full_tokens = est_tokens(full.render())
+    windows = [(start, end)]
+    if cfg.max_parts == 2 and cfg.budget_tokens is not None and full_tokens > cfg.budget_tokens:
+        t = choose_split(*_stamped_lines(full))
+        if t is not None:
+            windows = [(start, t), (t, end)]
+    elif cfg.max_parts not in (1, 2):
+        raise ValueError(f"max_parts must be 1 or 2, not {cfg.max_parts}")
+    parts = []
+    for a, b in windows:
+        bundle = trajectory_bundle(con, agent_id, a, b, _limits(cfg.budget_tokens))
+        text = bundle.render()
+        if cfg.short_ids:
+            text = shorten_ids(text)
+        parts.append(StatePart(text, est_tokens(text), bool(bundle.truncations), str(a), str(b)))
+    return UnitState(unit_id, parts, full_tokens)
+
+
+def _limits(budget: int | None) -> BundleLimits:
+    return dataclasses.replace(BundleLimits(), max_tokens=budget)
+
+
+def _code_digest() -> str:
+    """The bundle renderer's source plus RENDER_VERSION (bump it when this module's
+    rendering changes), so cached states go stale exactly when their text would change."""
+    source = Path(bundles.__file__).read_bytes() + RENDER_VERSION.encode()
+    return hashlib.sha256(source).hexdigest()[:16]
+
+
+class StateCache:
+    """Rendered states under `<root>/<config digest>/<unit_id>.json`."""
+
+    def __init__(self, root: Path, cfg: StateConfig):
+        digest = hashlib.sha256((cfg.key() + _code_digest()).encode()).hexdigest()[:16]
+        self.dir = root / digest
+        self.cfg = cfg
+
+    def get_or_render(
+        self, con: duckdb.DuckDBPyConnection, unit_id: str, agent_id: str, day: date
+    ) -> UnitState:
+        path = self.dir / f"{unit_id}.json"
+        if path.exists():
+            raw = json.loads(path.read_text())
+            return UnitState(unit_id, [StatePart(**p) for p in raw["parts"]], raw["unbudgeted"])
+        state = render_unit(con, unit_id, agent_id, day, self.cfg)
+        self.dir.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        parts = [dataclasses.asdict(p) for p in state.parts]
+        tmp.write_text(json.dumps({"parts": parts, "unbudgeted": state.unbudgeted_tokens}))
+        os.replace(tmp, path)
+        return state

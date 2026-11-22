@@ -1,0 +1,198 @@
+"""Score units with a screen config: render states, ask the questions, write per-question
+signals. Combination and thresholds are applied offline (`screen.evaluate`), so changing
+them costs no calls.
+
+Runs are idempotent and resumable: answers are cached per question, and the output file is
+rewritten from the cache on every run.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import json
+import logging
+import math
+import os
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+from villagedrift.db import connect, register_views
+from villagedrift.screen.client import ContextLengthError, DecisionClient
+from villagedrift.screen.combine import QuestionSet, max_over_parts, signal
+from villagedrift.screen.state import StateCache, StateConfig, UnitState
+
+log = logging.getLogger(__name__)
+SHRINK = 0.9  # budget factor per retry when a rendered prompt is over the context window
+MAX_SHRINKS = 3
+
+
+@dataclass(frozen=True)
+class ScreenConfig:
+    name: str
+    backend: str
+    state: StateConfig
+    questions: str  # question-set version (a file in screen/questions/)
+    combine_rule: str = "max"
+    combine_questions: tuple[str, ...] | None = None  # None = every question
+
+    @classmethod
+    def load(cls, path: Path) -> ScreenConfig:
+        raw = json.loads(path.read_text())
+        cq = raw.get("combine_questions")
+        return cls(
+            name=raw["name"],
+            backend=raw["backend"],
+            state=StateConfig(**raw["state"]),
+            questions=raw["questions"],
+            combine_rule=raw.get("combine_rule", "max"),
+            combine_questions=tuple(cq) if cq else None,
+        )
+
+    def question_set(self) -> QuestionSet:
+        return QuestionSet.load(self.questions)
+
+    def combine_names(self) -> list[str]:
+        return list(self.combine_questions or self.question_set().questions)
+
+    def digest(self) -> str:
+        """sha256 over the config with its question set's content inlined."""
+        qs = self.question_set()
+        payload = {**dataclasses.asdict(self), "question_set": dataclasses.asdict(qs)}
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode()).hexdigest()[:16]
+
+
+@dataclass(frozen=True)
+class UnitRef:
+    unit_id: str
+    agent_id: str
+    day: date
+
+
+def _render_worker(args: tuple[str, StateConfig, list[UnitRef]]) -> int:
+    derived, cfg, units = args
+    con = connect(Path(derived))
+    register_views(con, Path(derived))
+    cache = StateCache(Path(derived).parent / "screen" / "states", cfg)
+    for u in units:
+        cache.get_or_render(con, u.unit_id, u.agent_id, u.day)
+    return len(units)
+
+
+def prerender(derived: Path, cfg: StateConfig, units: list[UnitRef], workers: int) -> None:
+    """Render and cache every unit's state, in parallel processes."""
+    chunks = [units[i::workers] for i in range(workers)]
+    with ProcessPoolExecutor(workers) as pool:
+        done = sum(pool.map(_render_worker, [(str(derived), cfg, c) for c in chunks if c]))
+    log.info("states ready for %d units", done)
+
+
+def state_cache(derived: Path, cfg: StateConfig) -> StateCache:
+    return StateCache(derived.parent / "screen" / "states", cfg)
+
+
+def score_unit(
+    client: DecisionClient,
+    derived: Path,
+    con_factory,
+    config: ScreenConfig,
+    unit: UnitRef,
+    *,
+    use_cache: bool = True,
+) -> dict:
+    """Ask every question of the config about one unit. A prompt over the context window is
+    re-rendered at a smaller budget (recorded as `shrinks`)."""
+    qs = config.question_set()
+    cfg = config.state
+    for shrinks in range(MAX_SHRINKS + 1):
+        state: UnitState = state_cache(derived, cfg).get_or_render(
+            con_factory(), unit.unit_id, unit.agent_id, unit.day
+        )
+        try:
+            part_signals, metas = [], []
+            for k, part in enumerate(state.parts):
+                res = client.decide(part.text, qs.questions, est_state_tokens=part.est_tokens,
+                                    tag=f"{unit.unit_id}#{k}", use_cache=use_cache)  # fmt: skip
+                part_signals.append(
+                    {n: signal(res.answers[n], qs.signals[n]["positive"]) for n in qs.questions}
+                )
+                metas.append({"n_called": res.n_called, **res.meta})
+            break
+        except ContextLengthError:
+            if shrinks == MAX_SHRINKS or cfg.budget_tokens is None:
+                raise
+            cfg = dataclasses.replace(cfg, budget_tokens=int(cfg.budget_tokens * SHRINK))
+            log.warning("%s: over the context window, re-rendering at %s", unit.unit_id, cfg)
+    return {
+        "unit_id": unit.unit_id,
+        "signals": max_over_parts(part_signals),
+        "part_signals": part_signals if len(part_signals) > 1 else None,
+        "n_parts": len(state.parts),
+        "truncated": any(p.truncated for p in state.parts),
+        "unbudgeted_tokens": state.unbudgeted_tokens,
+        "est_tokens": [p.est_tokens for p in state.parts],
+        "budget_tokens": cfg.budget_tokens,
+        "shrinks": shrinks,
+        "calls": [m for m in metas if m.get("n_called")],
+    }
+
+
+def run(
+    client: DecisionClient,
+    derived: Path,
+    config: ScreenConfig,
+    units: list[UnitRef],
+    out: Path,
+    *,
+    workers: int = 4,
+) -> dict:
+    """Score all units and write `out` (one JSON line per unit, sorted by unit id)."""
+    prerender(derived, config.state, units, workers)
+    local = ConnPerThread(derived)
+    with ThreadPoolExecutor(workers) as pool:
+        rows = list(pool.map(lambda u: score_unit(client, derived, local.get, config, u), units))
+    rows.sort(key=lambda r: r["unit_id"])
+    digest = config.digest()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(out.name + ".tmp")
+    with tmp.open("w") as f:
+        for r in rows:
+            f.write(json.dumps({"config": config.name, "config_digest": digest, **r},
+                               sort_keys=True) + "\n")  # fmt: skip
+    os.replace(tmp, out)
+    calls = [c for r in rows for c in r["calls"]]
+    return {
+        "config": config.name,
+        "config_digest": digest,
+        "n_units": len(rows),
+        "n_requests": len(calls),
+        "cost_usd": sum(c["cost_usd"] for c in calls),
+        "billed_tokens": sum(c["billed_tokens"] for c in calls),
+        "response_models": sorted({c["response_model"] for c in calls}),
+        "served_models": sorted({c["served_model"] for c in calls}),
+        "retention": sorted({c["retention"] for c in calls}),
+        "n_split": sum(r["n_parts"] > 1 for r in rows),
+        "n_truncated": sum(r["truncated"] for r in rows),
+        "n_shrunk": sum(r["shrinks"] > 0 for r in rows),
+        "n_refusals": sum(math.isnan(v) for r in rows for v in r["signals"].values()),
+    }
+
+
+class ConnPerThread:
+    """DuckDB connections are not shared across threads; one per thread, created lazily."""
+
+    def __init__(self, derived: Path):
+        import threading
+
+        self.derived = derived
+        self._local = threading.local()
+
+    def get(self):
+        if not hasattr(self._local, "con"):
+            con = connect(self.derived)
+            register_views(con, self.derived)
+            self._local.con = con
+        return self._local.con
