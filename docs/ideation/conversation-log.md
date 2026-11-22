@@ -86,3 +86,4 @@ GPT-6.2 Astra and Claude Opus 5.5 each wrote a design memo (`docs/ideation/gpt-6
 - **Nikhil:** replace Jev with Liquid AI **d1.2-ultra**, which ranks above Jev on decision-model leaderboards and is cheaper and faster. It is called through OpenRouter's Decisions API.
 - **New order:** hill-climb the screen on dev first, then build the small-scale pipeline around it. A **broader-sample pilot**, where Astra reviews the frozen pipeline's outputs on fresh agent-days, gates the full run.
 - **Flagged:** OpenRouter lists Liquid as training on prompts, which conflicts with the dataset's no-training terms. This must be resolved before any village data is sent.
+- **Same day:** d1.2-ultra was dropped over the data policy. **Baseten Bison 1** (`baseten/bison-1-20261120`) replaces it. OpenRouter lists it as ZDR with no training, it has a 32k context, costs $0.10/1M input with free output, and is Jev-compatible. The blocker is resolved.

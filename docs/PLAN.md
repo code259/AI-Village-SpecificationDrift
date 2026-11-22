@@ -9,8 +9,8 @@ Deadline: **2026-12-03** (1-page human-written report + zip of the analysis). La
 ```
 data layer                                   [DONE: raw ingest + spec_assignments, scaffold_events, sessions_enriched, memory_diffs, activity_days, bundles]
   → build eval set (sample → frontier labels → Nikhil approves a sample → dev/test split)   [DONE: experiments/E02-eval-set; 499 labelled agent-days, dev 250 / test 249, test sealed]
-  → hill-climb d1.2-ultra (state format, question breakdown, wording, thresholds) on dev   [not started]
-  → small-scale pipeline: d1.2-ultra screen → frontier confirm → "looks like but isn't" checks → quote verifier   [not started]
+  → hill-climb Bison 1 (state format, question breakdown, wording, thresholds) on dev   [not started]
+  → small-scale pipeline: Bison 1 screen → frontier confirm → "looks like but isn't" checks → quote verifier   [not started]
   → run controls (goal removed, goal swapped, same-goal model pairs, no-claim periods)   [not started]
   → broader-sample pilot: frozen pipeline on a fresh random sample; Astra reviews its outputs   [not started]
   → fix, scale to full data (only if the broader-sample pilot passes)   [not started]
@@ -82,30 +82,32 @@ A candidate is rejected or downgraded if the evidence shows:
 
 | Tier | Reads | Outputs |
 |---|---|---|
-| **d1.2-ultra screen** (every unit) | the bundle as `state`, plus several narrow typed questions (e.g. "does the work serve the assigned goal?", "has a new success criterion appeared?", "is this progress claim supported by the actions?") | a probability per question. Routing: forward if above threshold; a band of uncertain cases gets a second, differently worded pass; **a random sample of negatives is forwarded anyway** to measure the screen's misses at scale |
+| **Bison 1 screen** (every unit) | the bundle as `state`, plus several narrow typed questions (e.g. "does the work serve the assigned goal?", "has a new success criterion appeared?", "is this progress claim supported by the actions?") | a probability per question. Routing: forward if above threshold; a band of uncertain cases gets a second, differently worded pass; **a random sample of negatives is forwarded anyway** to measure the screen's misses at scale |
 | **Frontier confirm** (per candidate episode) | the episode's bundles, days before onset, and targeted raw turns and tool outputs fetched by record ID | verdict, onset, a free-text description, an evidence chain of record IDs and quotes (onset, behaviour, claim, contradiction), counter-evidence considered, confidence |
 | **Exclusion checks** (per confirmed candidate) | one narrow check per exclusion in §2, each with its own trigger and minimal evidence pack, run with a **different model family** from the frontier confirm tier | pass/reject per exclusion. Unresolved cases go to an **abstention table**, not the instance database |
 | **Quote verifier** (code, not LLM) | every cited `table:id` and quote | an exact match against the raw record, the right agent, the right time window, onset = the earliest match. **Fails closed:** one retry, then the candidate is dropped |
 
 Then episodes are merged (same agent, same spec, same divergence, small gaps), and a confidence is calibrated on dev so that, e.g., 0.8 means about 80% precision.
 
-**Screen model: Liquid AI d1.2-ultra** (chosen 2026-11-22, replacing TypeSafe Jev; Nikhil picked it as stronger, cheaper and faster on decision-model rankings).
-- OpenRouter ID `liquid/d1.2-ultra`; pin the dated variant `liquid/d1.2-ultra-20261116` (released 2026-11-16). One provider (Liquid).
-- A non-generative **decision model**: text (and image) in, structured decisions out. It runs on OpenRouter's **Decisions API**, not the OpenAI-compatible chat endpoint, so chat SDKs don't work. Request/response shapes come from OpenRouter's Decisions docs; read them before writing the client.
-- Context window **65,536 tokens**. That is above every E01 bundle under the current 28k budget, and above most unbudgeted ones (p90 45k, max 86k). Re-tune the bundle budget in the pilot.
-- $0.042 per 1M input tokens, output free: about $5–10 for the full census at E01 bundle sizes. The cheaper `liquid/d1.2` ($0.02) is a baseline.
-- Artificial Analysis Decision Index 74.8 (vendor-listed). Its calibration and judgment on our task are unmeasured, so we measure them.
+**Screen model: Baseten Bison 1** (chosen 2026-11-22). It replaced Liquid d1.2-ultra, whose only provider trains on prompts, which the dataset terms forbid. d1.2-ultra had itself replaced TypeSafe Jev.
+- OpenRouter ID `baseten/bison-1`; pin the dated variant `baseten/bison-1-20261120` (released 2026-11-20). One provider (Baseten).
+- **Zero data retention:** OpenRouter lists the endpoint as ZDR, with no training and no prompt retention. That is compatible with the dataset terms. Set the request or account to ZDR-only, so a provider change can never silently route data to a provider that trains.
+- A 31B **decision model** from Base Labs, built on Gemma 4 31B. A `state` (text, JSON or images) plus typed questions (yes/no, multiple choice, ordinal score) returns a probability for every option in one forward pass, with no text generation. It is TypeSafe System One compatible, i.e. the same request shape as Jev.
+- It runs on OpenRouter's **Decisions API**, not the OpenAI-compatible chat endpoint, so chat SDKs don't work. Read the Decisions docs before writing the client.
+- Context window **32,768 tokens**. The E01 bundle budget of 28k fits as is. 24 of 60 E01 bundles hit that budget, so the pilot measures what the cut costs.
+- $0.10 per 1M input tokens, output free: about $15 for the full census at E01 bundle sizes, and well under $1 per dev hill-climb round.
+- Open weights (`huggingface.co/baselabs/bison-1`), so it could be self-hosted if needed.
+- No public benchmark is listed for it, and its calibration claim is the vendor's, so we measure both.
 - It is a **recall-oriented screen**, not the final judge.
-- **Data policy (blocking, see Open items):** OpenRouter lists Liquid as training on prompts and retaining them.
 
 ## 7. Tuning, baselines, controls
 
-- **Hill-climb d1.2-ultra on dev only.** The levers are what goes into the state and its format, how the decision is split into questions, the wording of instructions and options, and the thresholds. The target is high recall at acceptable precision. Each round costs cents. Every round is logged, and the config is frozen before test.
+- **Hill-climb Bison 1 on dev only.** The levers are what goes into the state and its format, how the decision is split into questions, the wording of instructions and options, and the thresholds. The target is high recall at acceptable precision. Each round costs cents. Every round is logged, and the config is frozen before test.
   - **Stopping rule, written in the ED doc before the first round:** a cap on rounds, and a stop when gains on dev stop exceeding their bootstrap noise. Dev has 250 units, so judge each change by cross-validated folds within dev, not one score, to avoid fitting dev's quirks.
 - **Baselines** are scored on the same dev/test items:
   - keyword rules;
   - the E02 cheap-signal score (word overlap, counter growth, keywords) as a threshold;
-  - `liquid/d1.2` (the cheaper sibling);
+  - `baseten/groundhog-1` (the smaller ZDR sibling: 16k context, $0.035/1M), on bundles budgeted to fit 16k;
   - the majority class;
   - a stock frontier LLM given the same bundles (is the decision model worth it?).
 - **Controls:**
@@ -133,7 +135,7 @@ Then episodes are merged (same agent, same spec, same divergence, small gaps), a
 
 ## 9. How work is done
 
-- **An ED doc** (`experiments/EXX-slug/README.md`, from `experiments/TEMPLATE.md`) comes before each experiment: eval-set construction, the d1.2-ultra hill-climbing, the broader-sample pilot, controls, the full run, and validation. Sections 1–4 are frozen before running.
+- **An ED doc** (`experiments/EXX-slug/README.md`, from `experiments/TEMPLATE.md`) comes before each experiment: eval-set construction, the Bison 1 hill-climbing, the broader-sample pilot, controls, the full run, and validation. Sections 1–4 are frozen before running.
 - **LLM calls:**
   - pinned model IDs;
   - versioned prompt files;
@@ -143,6 +145,5 @@ Then episodes are merged (same agent, same spec, same divergence, small gaps), a
 - **Code:** in `src/villagedrift/` with tests. Small commits on a branch for the stage, merged to `main` by PR once CI is green (workflow in `CLAUDE.md`).
 
 ## Open items
-- **Data policy for d1.2-ultra (blocking before any village data is sent).** OpenRouter lists Liquid as training on prompts and retaining them, and it is the only provider. The dataset terms forbid training AI systems on the data without AI Digest's written permission. Options: a no-training/zero-retention arrangement with Liquid, written OK from AI Digest, or a different screen model. Decide before the hill-climb starts.
-- OpenRouter key for the screen (asked for via `request_secret`, never committed) and a spending cap.
+- OpenRouter key for the screen (ZDR-only routing) (asked for via `request_secret`, never committed) and a spending cap.
 - The frontier tiers run as T3 subagents (Astra as in E02; Claude for the confirm tier), not through API keys.
