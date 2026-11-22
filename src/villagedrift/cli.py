@@ -92,7 +92,7 @@ def main() -> None:
     _village_args(der)
     der.add_argument("--tables", help=f"comma-separated subset of {', '.join(DERIVED_TABLES)}")
     bun = sub.add_parser("bundle", help="print a trajectory or session bundle")
-    _village_args(bun)
+    _village_args(bun, village_required=False)
     target = bun.add_mutually_exclusive_group(required=True)
     target.add_argument("--agent", help="agent id (trajectory view; needs --day)")
     target.add_argument("--session", help="session id (session view)")
