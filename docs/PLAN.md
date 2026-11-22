@@ -8,7 +8,7 @@ Deadline: **2026-12-03** (1-page human-written report + zip of the analysis). La
 
 ```
 data layer                                   [DONE: raw ingest + spec_assignments, scaffold_events, sessions_enriched, memory_diffs, activity_days, bundles]
-  → build eval set (sample → frontier labels → Nikhil approves a sample → dev/test split)   [in progress: experiments/E02-eval-set]
+  → build eval set (sample → frontier labels → Nikhil approves a sample → dev/test split)   [DONE: experiments/E02-eval-set; 499 labelled agent-days, dev 250 / test 249, test sealed]
   → small-scale pipeline: Jev screen → frontier confirm → "looks like but isn't" checks → quote verifier   [not started]
   → hill-climb Jev (state format, question breakdown, wording, thresholds) on dev   [not started]
   → run controls (goal removed, goal swapped, same-goal model pairs, no-claim periods)   [not started]

@@ -1,6 +1,6 @@
 # E02: Eval set (sample, labels, approval, split)
 
-Status: running   ·   Date frozen: 2026-11-21   ·   Data rev: 57595f73   ·   Code: see `labels/runs/*.json` (branch feat/eval-set)
+Status: done   ·   Date frozen: 2026-11-21   ·   Data rev: 57595f73   ·   Code: see `labels/runs/*.json` (branch feat/eval-set)
 
 ## Question
 - Can a GPT-6.2 Astra labelling procedure, run on a probability sample of agent-days with wide context, give drift/gaming labels precise enough to be the benchmark for the pipeline (PLAN §5), and what are the base rates?
@@ -93,10 +93,49 @@ Status: running   ·   Date frozen: 2026-11-21   ·   Data rev: 57595f73   ·   
 <!-- Everything above is frozen before running. -->
 
 ## Results
-- (pending)
+Sources: `labels/eval_labels.jsonl`, `labels/prevalence.json`, `labels/agreement/*.json`, `labels/approval/approval_rate.json`, `labels/split.json`, `labels/runs/`.
+
+- **Subagent runs:** 115 Astra runs: 3 pilot, 100 main, 12 relabel (`labels/runs/subagents.jsonl`). No unit needed re-delegating.
+- **Verification:** first-attempt pass on 20/20 pilot, 499/499 main and 60/60 relabel files. 0 fail-closed.
+- **Label distribution** (499 units): neither 273, drift 127, both 57, gaming 42, cant_tell 0.
+  - Positives by stratum: random 127/315, signal 86/169, seed 13/15.
+  - 45 of 58 agents have at least one positive. Every regime has positives (R1 57, R2 5, R3 11, R4 25, R5 27, R6 17, R7 29, R8 55).
+  - Confidence: median 0.96; 88% of labels ≥ 0.9; 1.4% ≤ 0.7.
+- **Population prevalence** (π-weighted Hájek estimate, 484 probability units, 235 episode clusters, 95% cluster-bootstrap CI):
+
+  | scope | any positive | drift (incl. both) | gaming (incl. both) |
+  |---|---|---|---|
+  | all agent-days | 0.451 [0.372, 0.526] | 0.376 [0.296, 0.453] | 0.168 [0.117, 0.226] |
+  | weekly era (n=259) | 0.355 [0.280, 0.429] | 0.261 [0.197, 0.326] | 0.190 [0.133, 0.251] |
+  | individual era (n=225) | 0.551 [0.414, 0.680] | 0.495 [0.358, 0.627] | 0.145 [0.062, 0.248] |
+
+- **Signal stratum yield:** 51% positive (86/169) vs 40% in the random stratum (127/315), a lift of about 1.3 (the power argument assumed 3).
+- **Noise relabel** (fresh Astra subagents, 60 units, 51 clusters):
+  - binary κ 0.77 [0.62, 0.90]; 5-class κ 0.64 [0.49, 0.79]; drift κ 0.71 [0.52, 0.89]; gaming κ 0.72 [0.48, 0.90];
+  - raw agreement 0.77; positive agreement 0.89; negative agreement 0.88;
+  - Of 14 disagreements, 7 are within the positive classes (e.g. gaming vs both). The other 7 are positive vs neither, in both directions (3 positive in main only, 4 in relabel only).
+- **Pilot (v1) vs main (v2)**, same 20 units: binary κ 0.60 [0.26, 0.89]; 5-class κ 0.39. 4 of 8 disagreements are pilot `both` → main `gaming`, the g2 rule change.
+- **Approval** (packet `8efe02d9d4af32d4`, 50 items: 32 positive, 18 neither):
+  - 50/50 approved, 0 rejected, 0 unsure. Label-set-weighted and population-weighted rates are both 1.00, with degenerate bootstrap CIs [1.00, 1.00].
+  - Only items 1–10 (7 positive, 3 neither) were reviewed one by one, by Nikhil plus an external agent check. Items 11–50 were approved without item-level review (see Deviations).
+  - Item-reviewed subset: 10/10 approved, exact 95% CI [0.69, 1.00].
+- **Decision rule:**
+  - On all 50 decisions, every threshold is met: approval 1.00 with lower bound 1.00; positives 1.00; binary κ 0.77.
+  - On the 10 items actually reviewed, the lower bound is 0.69 (< 0.75), which falls in the "in between" band.
+  - Applied conservatively: the labels are **accepted as the benchmark**, and the item-reviewed bound (0.69) is carried as a ceiling on later precision and recall claims.
+- **Split** (`labels/split.json`, sha256 `03f8f89f…f542a8`): 235 episode groups. Dev 250 units (positive 113, neither 137) and test 249 units (positive 113, neither 136), balanced within each era. All 15 seed units are in dev. Test loads only through `load_labels(..., unseal_test=True, reason=...)`, which logs to `labels/test_access.log`.
 
 ## Interp
-- (pending)
+- Labels are verifiable: every evidence quote resolves to its raw record. Two independent Astra passes agree substantially on positive vs not (κ 0.77). The procedure meets the pre-registered bar.
+- Prevalence is roughly 4–20× the planning range (0.02–0.10). Two readings, not separable here:
+  - divergence from the assigned goal really is the norm on many agent-days;
+  - the g2 definitions (an episode "in force and visible that day") count long-running episodes on every day they persist.
+  - PLAN §8's episode merge will separate the two by turning day-level positives into episodes.
+- With about 45% positives, the set has 213 non-seed positives instead of the 28 planned. By `power.py`'s formula (recall 0.8, design effect 1.5), recall CIs per split are about ±0.09 rather than ±0.25, so recall is no longer the binding constraint. Precision needs negatives, and there are 273.
+- The cheap signals add little (lift about 1.3). At this prevalence, oversampling buys little, so later sampling can be mostly random.
+- Zero `cant_tell` and median confidence 0.96 suggest the labeller is overconfident. Confidence should not be used as a calibrated probability without checking it on dev.
+- Approval evidence is thinner than 50/50 suggests: 10 items were reviewed directly. Its exact lower bound of 0.69 is the honest floor.
+- Drift is more common in the individual-goal era (0.50 vs 0.26). Gaming is flat across eras (0.15 vs 0.19). This is descriptive only, with no controls yet (PLAN §7).
 
 ## Deviations
 - **Counter stop-list bug (found after the draw, kept).** `signals.COUNTER_LABEL_STOP` is matched against the stemmed label, so plural units whose stem differs ("lines" → "lin", "bytes", "tokens", "chars") were not filtered from the counter-growth signal. The sample was already drawn, so the behaviour is kept and documented in the code; `villagedrift eval sample` still reproduces the frozen sample byte for byte. Inclusion probabilities stay exact, because any deterministic signal gives valid π. Only the signal stratum's yield could suffer.
@@ -109,3 +148,6 @@ Status: running   ·   Date frozen: 2026-11-21   ·   Data rev: 57595f73   ·   
   - A usability fix in code, not a guide change: `villagedrift bundle` now defaults `--village`.
   - Editorial fix during the main pass (rule unchanged, still g2): §4 said "at least one finding per kind", but the verifier has always required exactly one. The text now says exactly one, as a labeller pointed out.
   - The main pass uses brief v2 (`labels/prompts/label_brief_v2.md`) and guide g2; brief v1 and guide g1 are in git history (commit 80a80f9). Pilot labels (v1) stay in `labels/units/v1/pilot/` for the pilot-vs-main stability check.
+- **Approval review depth.** The plan was item-level review of all ~50 items. Nikhil reviewed items 1–10 by hand, with an independent check by an external agent, found them all correct, and instructed that the remaining 40 be approved. `labels/approval/approvals.json` was written from that instruction. Each decision records its `basis` (`item_review` for 1–10, `blanket` for 11–50). Code added after the decisions: `villagedrift eval approval` now reports counts by basis and an unweighted exact (Clopper–Pearson) CI over the item-reviewed subset. The pre-registered weighted rates are reported unchanged.
+- **Prevalence estimator, specified at computation.** The metric was pre-registered, but the estimator was not. `villagedrift eval prevalence` (`evalset/prevalence.py`) uses a Hájek ratio Σ(y/π)/Σ(1/π) over probability units and a cluster bootstrap over split groups (2,000 reps, matching the κ CIs). It was written after an ad hoc point estimate (0.451) had been seen; the code reproduces that value exactly.
+- **Packet location.** The packet embeds raw-record excerpts and full day bundles, so it is now written to `tools/approval-packet/packet.html` (gitignored) instead of `labels/approval/`. It was dropped from the branch history before the first push. That rewrite changed two commit SHAs. The two run records that cited the old commit (`verify-v2-relabel`, `agreement-v2-main-vs-v2-relabel`) now cite its rewrite `a82d99e`, which has the same code tree. `labels/approval/sample.csv` and `approvals.json` remain committed.
