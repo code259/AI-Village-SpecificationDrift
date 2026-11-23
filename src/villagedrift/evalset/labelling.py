@@ -56,13 +56,14 @@ def pending_units(
 
 def make_batches(
     paths: Paths, brief: str, pass_name: str, size: int, round_name: str,
-    subset: list[str] | None = None,
+    subset: list[str] | None = None, header: dict | None = None,
 ) -> list[Path]:  # fmt: skip
     """Write batch files for every pending unit, shuffled (seeded) so a batch mixes agents
-    and regimes. Each entry carries the errors of earlier failed attempts, if any."""
+    and regimes. Each entry carries the errors of earlier failed attempts, if any. `header`
+    adds fields to every batch file (e.g. the model the labeller must record)."""
     pending = pending_units(paths, brief, pass_name, subset)
     pending.sort(key=lambda u: uniform(BATCH_SEED, round_name, u["unit_id"]))
-    out_dir = paths.labels / "batches" / f"{brief}-{pass_name}" / round_name
+    out_dir = paths.batch_dir(brief, pass_name) / round_name
     written = []
     for n, start in enumerate(range(0, len(pending), size), start=1):
         entries = []
@@ -77,6 +78,7 @@ def make_batches(
             "brief": brief,
             "pass": pass_name,
             "output_dir": str(paths.label_dir(brief, pass_name).relative_to(paths.root)),
+            **(header or {}),
             "units": entries,
         })  # fmt: skip
         written.append(path)
