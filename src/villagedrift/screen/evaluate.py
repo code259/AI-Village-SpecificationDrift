@@ -20,6 +20,7 @@ from villagedrift.screen.run import ScreenConfig
 
 FORWARD_RATE = 0.60  # frozen in the E03 ED doc
 OTHER_RATES = (0.5, 0.7, 0.8)
+GATE_RATES = (0.6, 0.8)  # E04: the frozen rate and the planned loose gate
 BUDGET_HIT_TOKENS = 28_000  # days whose unbudgeted bundle exceeds the 28k arms' budget
 TARGETS = {
     "positive": frozenset({"drift", "gaming", "both"}),
@@ -106,8 +107,10 @@ def report(
     budget_hit: set[str] | None = None,
     question_signals: dict[str, dict[str, float]] | None = None,
     question_kinds: dict[str, str] | None = None,
+    watch: set[str] | None = None,
 ) -> dict:
-    """The frozen primary metric plus every secondary one."""
+    """The frozen primary metric plus every secondary one. `watch` is a set of unit ids
+    whose out-of-fold forwarding is counted (E04: E03's frozen misses)."""
     units = _prob_units(dev, "positive")
     s = [scores[u.unit_id] for u in units]
     w = [u.weight for u in units]
@@ -129,6 +132,10 @@ def report(
             k: m.recall(fwd_in, [d.is_(k) for d in dev if d.weight], w) for k in ("drift", "gaming")
         },
     }
+    out["oof_by_rate"] = {str(r): oof_detail(dev, scores, r) for r in GATE_RATES}
+    if watch is not None:
+        sent = dict(zip([u.unit_id for u in units], fwd_oof, strict=True))
+        out["watch_forwarded"] = {"forwarded": sum(sent[u] for u in watch), "n": len(watch)}
     seeds = [d for d in dev if not d.weight]
     out["seed_forwarded"] = {
         "positive": sum(scores[d.unit_id] >= t for d in seeds if d.is_("positive")),
@@ -141,6 +148,21 @@ def report(
     if question_signals is not None and question_kinds is not None:
         out["questions"] = question_report(dev, question_signals, question_kinds)
     out["calibration_combined"] = calibration(units, s)
+    return out
+
+
+def oof_detail(dev: list[DevUnit], scores: dict[str, float], rate: float) -> dict:
+    """Out-of-fold recall (positive, drift, gaming), precision and forwarding at `rate`,
+    with cluster-bootstrap CIs. The forwarding decisions are the positive target's folds."""
+    fwd = oof(dev, scores, rate)
+    out = {}
+    for kind in TARGETS:
+        units = _prob_units(dev, kind)
+        stats = m.evaluate(units, [scores[u.unit_id] for u in units], fwd)
+        out[kind] = stats["recall"]
+        if kind == "positive":
+            out["precision"] = stats["precision"]
+            out["forward_rate"] = stats["forward_rate"]
     return out
 
 

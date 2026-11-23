@@ -62,7 +62,7 @@ def _caps(args: argparse.Namespace) -> dict[str, float]:
 
 def cmd_prerender(args: argparse.Namespace, paths: Paths) -> None:
     cfg = ScreenConfig.load(args.config)
-    prerender(paths.derived, cfg.state, dev_units(paths), args.workers)
+    prerender(paths.derived, cfg, dev_units(paths), args.workers)
 
 
 def cmd_run(args: argparse.Namespace, paths: Paths) -> None:

@@ -138,3 +138,8 @@ def test_paired_delta_detects_a_better_screen():
     better = [u.y for u in us]
     res = paired_delta(us, worse, better)
     assert res["delta"] == pytest.approx(1.0) and res["p_better"] == 1.0
+
+
+def test_combine_pipe_is_the_max_of_its_parts():
+    s = {"drift": 0.2, "gaming": 0.1, "gaming_session": 0.7}
+    assert combine(s, "mean", ["drift", "gaming|gaming_session"]) == pytest.approx(0.45)

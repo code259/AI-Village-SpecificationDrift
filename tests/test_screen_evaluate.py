@@ -54,3 +54,11 @@ def test_uncertain_band_lifts_only_band_units():
     s = ev.config_scores(cfg, rows, dev)
     # forwarding 30% stops at 0.7 and 60% at 0.4: units scoring 0.4, 0.5, 0.6 get the max
     assert [s[f"u{i}"] for i in range(10)] == [0.0, 0.1, 0.2, 0.3, 0.95, 0.95, 0.95, 0.7, 0.8, 0.9]
+
+
+def test_oof_detail_reports_each_kind_and_the_watch_set():
+    dev = dev_units()
+    good = {u.unit_id: float(u.is_("positive")) + i / 1000 for i, u in enumerate(dev)}
+    rep = ev.report(dev, good, watch={"u00", "u01"})
+    assert set(rep["oof_by_rate"]["0.8"]) >= {"positive", "drift", "gaming", "precision"}
+    assert rep["watch_forwarded"]["n"] == 2
