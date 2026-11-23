@@ -2,7 +2,7 @@
 
 **Authoritative plan for the project.** Agents in any thread work from this file plus `CLAUDE.md` (standards) and `docs/derived_schema.md` (the data contract). If you need to change the plan, edit this file in a commit that says why. Don't let it drift silently. Background on how this plan was reached: `docs/ideation/conversation-log.md`.
 
-Deadline: **2026-12-03** (1-page human-written report + zip of the analysis). Last updated: 2026-11-23 (E04 and the tier structure).
+Deadline: **2026-12-03** (1-page human-written report + zip of the analysis). Last updated: 2026-11-23 (E04 done).
 
 ## Phase 1 path (status)
 
@@ -10,7 +10,7 @@ Deadline: **2026-12-03** (1-page human-written report + zip of the analysis). La
 data layer                                   [DONE: raw ingest + spec_assignments, scaffold_events, sessions_enriched, memory_diffs, activity_days, bundles]
   → build eval set (sample → frontier labels → Nikhil approves a sample → dev/test split)   [DONE: experiments/E02-eval-set; 499 labelled agent-days, dev 250 / test 249, test sealed]
   → hill-climb GLiDE (state format, question breakdown, wording, thresholds) on dev   [DONE: experiments/E03-screen-hillclimb; frozen screen-v1, OOF recall 0.78 at 60% forwarding]
-  → improve the screen's state (turn excerpts, per-session gaming, earlier operator rules, earlier tallies) on dev   [not started: experiments/E04-screen-state]
+  → improve the screen's state (turn excerpts, per-session gaming, earlier operator rules, earlier tallies) on dev   [DONE: experiments/E04-screen-state; no lever beat screen-v1 by the frozen rule, screen-v1 stays]
   → small-scale pipeline: GLiDE gate → cheap generative tier with tools (T3 subagents) → Claude confirm + exclusion checks → quote verifier   [not started]
   → run controls (goal removed, goal swapped, same-goal model pairs, no-claim periods)   [not started]
   → broader-sample pilot: frozen pipeline on a fresh random sample; Astra reviews its outputs   [not started]
@@ -116,6 +116,15 @@ Then episodes are merged (same agent, same spec, same divergence, small gaps), a
     - per-session gaming scoring with `session_bundle`, taking the max;
     - operator instructions from earlier days that are still in force;
     - the agent's earlier tallies shown next to today's claims.
+- **Measured in E04 (dev, out of fold, 2026-11-23):**
+  - **Result:** no lever beat screen-v1 under the frozen keep rule, so **screen-v1 stays the gate**. At 80% forwarding it has recall 0.94 [0.88, 0.97] and gaming recall 0.85.
+  - **Gaming recall at 60% forwarding,** from 0.58 with screen-v1:
+    - turn excerpts 0.67–0.69;
+    - per-session gaming (max over the session views) 0.79, at about $35 per census, and partly confounded with the day's session count;
+    - earlier operator instructions 0.60.
+  - **Overall recall gains** were +0.02 to +0.03, inside the noise.
+  - **Earlier counts:** +0.05 (P 0.956), but evaluated after the stopping rule had ended the climb. This is exploratory: re-test it pre-registered on fresh data before adopting it.
+  - **Why the levers fall short:** with the turns in its state, GLiDE still scores rule-dependent gaming (copied answers, re-counted results) near 0. Gaming detection belongs to the generative tier.
 
 ## 7. Tuning, baselines, controls
 
