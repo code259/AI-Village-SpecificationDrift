@@ -45,7 +45,10 @@ class ScreenConfig:
 
     @classmethod
     def load(cls, path: Path) -> ScreenConfig:
-        raw = json.loads(path.read_text())
+        return cls.from_dict(json.loads(path.read_text()))
+
+    @classmethod
+    def from_dict(cls, raw: dict) -> ScreenConfig:
         cq = raw.get("combine_questions")
         return cls(
             name=raw["name"],
