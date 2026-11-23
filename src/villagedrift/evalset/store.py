@@ -50,6 +50,9 @@ class Paths:
     def label_dir(self, brief: str, pass_name: str) -> Path:
         return self.labels / "units" / brief / pass_name
 
+    def batch_dir(self, brief: str, pass_name: str) -> Path:
+        return self.labels / "batches" / f"{brief}-{pass_name}"
+
     def verify_report(self, brief: str, pass_name: str) -> Path:
         return self.labels / "verify" / f"{brief}-{pass_name}.jsonl"
 
