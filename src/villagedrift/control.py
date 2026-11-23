@@ -37,6 +37,7 @@ CONTROL_KINDS = ("swapped", "removed")
 REMOVED_MARKER = "[no assigned goal in this view]"
 MIN_SENTENCE_CHARS = 30  # shorter fragments are too generic to mask
 SWAP_SEED = 20261122
+LOG_HEADER = "=== villagedrift tool call"  # starts each logged output
 # Tables whose text columns carry the assigned spec, substituted at the view level.
 SPEC_TABLES = ("village_goals", "agent_goals", "spec_assignments", "agents")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
@@ -267,7 +268,7 @@ def log_output(root: Path, spec: ControlSpec, argv: list[str], text: str) -> Non
     log.parent.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).isoformat(timespec="seconds")
     with log.open("a") as f:
-        f.write(f"### {stamp} {' '.join(argv)}\n{text}\n")
+        f.write(f"{LOG_HEADER} {stamp} {' '.join(argv)}\n{text}\n")
 
 
 def leak_hits(spec: ControlSpec, log_text: str) -> dict[str, list[str]]:

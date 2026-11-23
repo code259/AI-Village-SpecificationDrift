@@ -34,6 +34,11 @@ def _con(derived: Path) -> duckdb.DuckDBPyConnection:
     return con
 
 
+def connection(paths: ExperimentPaths) -> duckdb.DuckDBPyConnection:
+    """The raw derived tables (never control-mode views: verification reads the truth)."""
+    return _con(paths.derived)
+
+
 def unit_context(unit: dict) -> UnitContext:
     return UnitContext(unit["unit_id"], unit["agent_id"], date.fromisoformat(unit["day"]))
 

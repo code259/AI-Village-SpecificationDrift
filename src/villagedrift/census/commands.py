@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 from pathlib import Path
 
-from villagedrift.census import dispatch, pipeline, runs
-from villagedrift.census.config import load_pipeline
+from villagedrift import control
+from villagedrift.census import dispatch, instances, pipeline, runs
+from villagedrift.census.config import Tier, load_pipeline
 from villagedrift.census.evaluate import evaluate_all
 from villagedrift.census.runs import ExperimentPaths
 from villagedrift.evalset.commands import _connect
@@ -60,8 +62,19 @@ def evaluate(paths: runs.ExperimentPaths, arm_names: list[str], chosen: str | No
     print(json.dumps({k: v for k, v in decisions.items() if k != "vs_best"}, indent=1))
 
 
+def control_guard(root: Path, tier: Tier) -> None:
+    """Control mode changes what every tool prints in this checkout, so a control tier runs
+    only with its own control active, and no other tier runs while one is active."""
+    active = control.load_active(root)
+    if tier.control is None and active is not None:
+        raise SystemExit(f"control {active.name} is active; run `census control-off` first")
+    if tier.control is not None and (active is None or active.name != tier.control):
+        raise SystemExit(f"{tier.name} needs control {tier.control} active (`control-on`)")
+
+
 def next_cmd(root: Path, exp: Path, tier: str, max_runs: int | None) -> None:
     """Start the runs the concurrency cap allows; one JSON line per run to delegate."""
+    control_guard(root, load_pipeline(root, exp).tier(tier))
     started = dispatch.next_runs(pipeline.context(root, exp, tier), dispatch.now_utc(), max_runs)
     for run in started:
         print(json.dumps(run))
@@ -96,6 +109,67 @@ def status_cmd(root: Path, exp: Path, tier: str | None) -> None:
               + f"  {fmt(st['eta_hours']):>5}")  # fmt: skip
 
 
+def control_build(root: Path, exp: Path, tier_name: str) -> None:
+    """Write the tier's control spec to data/ and its id-only record to <exp>/controls/."""
+    ctx = pipeline.context(root, exp, tier_name)
+    t = ctx.tier
+    if t.control is None:
+        raise SystemExit(f"{t.name} has no control")
+    kind = next(k for k in control.CONTROL_KINDS if k in t.control)
+    ids = [e["unit_id"] for e in ctx.entries()]
+    spec = control.build_control(pipeline.connection(ctx.paths), t.control, kind, ids)
+    write_json(control.spec_path(root, t.control), spec.to_json())
+    write_json(ctx.paths.exp / "controls" / f"{t.control}.json", spec.public_record())
+    print(json.dumps(spec.public_record(), indent=1))
+
+
+def control_on(root: Path, exp: Path, tier_name: str) -> None:
+    t = load_pipeline(root, exp).tier(tier_name)
+    if t.control is None:
+        raise SystemExit(f"{t.name} has no control")
+    if (active := control.load_active(root)) is not None:
+        raise SystemExit(f"control {active.name} is already active")
+    shutil.copyfile(control.spec_path(root, t.control), control.active_path(root))
+    print(f"control {t.control} active: bundle/record/query now serve the substituted spec")
+
+
+def control_off(root: Path) -> None:
+    control.active_path(root).unlink(missing_ok=True)
+    print("control mode off")
+
+
+def control_leaks(root: Path, exp: Path, tier_name: str) -> None:
+    """Grep the control's tool log for the units' true goal texts; writes the result."""
+    t = load_pipeline(root, exp).tier(tier_name)
+    assert t.control is not None
+    spec = control.load_spec(root, t.control)
+    log = control.control_dir(root) / "tool_log" / f"{t.control}.log"
+    text = log.read_text() if log.exists() else ""
+    hits = control.leak_hits(spec, text)
+    calls = sum(line.startswith(control.LOG_HEADER) for line in text.splitlines())
+    result = {"control": t.control, "tool_calls_logged": calls,
+              "log_chars": len(text), "units": spec.units,
+              "units_with_hits": sorted(hits), "n_hits": sum(len(v) for v in hits.values()),
+              "true_texts_checked": sum(len(v) for v in spec.unit_texts.values())}  # fmt: skip
+    write_json(root / exp / "controls" / f"{t.control}-leaks.json", result)
+    print(json.dumps(result, indent=1))
+    if hits:
+        raise SystemExit(f"LEAK: true goal text in the tool outputs of {sorted(hits)}")
+
+
+def build_db(root: Path, exp: Path) -> None:
+    """Rebuild the instance database from the committed unit files of the frozen stages."""
+    ctx = pipeline.context(root, exp, next(iter(load_pipeline(root, exp).tiers)))
+    stages = json.loads((root / exp / "pipeline.json").read_text())["stages"]
+    b = instances.Build(ctx.paths, ctx.pipeline, ctx.units, pipeline.connection(ctx.paths), stages)
+    tables = instances.build_tables(b)
+    out = root / "data" / "derived" / "instances"
+    digests = instances.write_db(tables, out)
+    for name in instances.TABLES:
+        print(f"{name:20} {len(tables[name]):6} rows  sha256 {digests[name][:16]}")
+    print(f"-> {out}")
+
+
 def pack_cmd(root: Path, exp: Path, tier: str, uid: str) -> None:
     print(pipeline.pack(pipeline.context(root, exp, tier), uid), end="")
 
@@ -115,6 +189,14 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     fin.add_argument("--note", default="")
     sta = steps.add_parser("status", help="per-tier progress; writes <exp>/status.json")
     sta.add_argument("--tier")
+    for name, helptext in (
+        ("control-build", "build a control tier's spec (data/control)"),
+        ("control-on", "activate a control tier's spec for the tools"),
+        ("control-leaks", "grep the control tool log for true goal text"),
+    ):
+        steps.add_parser(name, help=helptext).add_argument("--tier", required=True)
+    steps.add_parser("control-off", help="deactivate control mode")
+    steps.add_parser("build-db", help="rebuild data/derived/instances from the unit files")
     pck = steps.add_parser("pack", help="print an exclusion-check evidence pack")
     pck.add_argument("--tier", required=True)
     pck.add_argument("--unit", required=True)
@@ -133,7 +215,16 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     ev.add_argument("--chosen", help="chosen arm, for the error-reading sample")
 
 
-PIPELINE_STEPS = ("next", "finish", "status", "pack")
+PIPELINE_STEPS = (
+    "next",
+    "finish",
+    "status",
+    "pack",
+    "control-build",
+    "control-on",
+    "control-off",
+    "control-leaks",
+)
 
 
 def run(args: argparse.Namespace) -> None:
@@ -168,3 +259,13 @@ def run_pipeline_step(root: Path, args: argparse.Namespace) -> None:
         status_cmd(root, exp, args.tier)
     elif args.step == "pack":
         pack_cmd(root, exp, args.tier, args.unit)
+    elif args.step == "control-build":
+        control_build(root, exp, args.tier)
+    elif args.step == "control-on":
+        control_on(root, exp, args.tier)
+    elif args.step == "control-off":
+        control_off(root)
+    elif args.step == "control-leaks":
+        control_leaks(root, exp, args.tier)
+    elif args.step == "build-db":
+        build_db(root, exp)
