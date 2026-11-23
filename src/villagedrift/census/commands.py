@@ -6,9 +6,11 @@ Only dev units are ever batched: test stays sealed.
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 from villagedrift.census import runs
+from villagedrift.census.evaluate import evaluate_all
 from villagedrift.evalset.commands import _connect
 from villagedrift.evalset.labelling import make_batches, verify_pass
 from villagedrift.evalset.split import load_split
@@ -47,6 +49,11 @@ def integrity(paths: runs.ExperimentPaths) -> None:
     print("integrity OK")
 
 
+def evaluate(paths: runs.ExperimentPaths, arm_names: list[str], chosen: str | None) -> None:
+    decisions = evaluate_all(paths, arm_names, chosen)["decisions"]
+    print(json.dumps({k: v for k, v in decisions.items() if k != "vs_best"}, indent=1))
+
+
 def add_parser(sub: argparse._SubParsersAction) -> None:
     ce = sub.add_parser("census", help="census-labeller runs (experiments/E05-census-labeller)")
     ce.add_argument("--root", type=Path, default=Path.cwd(), help="repo root (default: cwd)")
@@ -61,6 +68,9 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     ver.add_argument("--arm", required=True)
     ver.add_argument("--quarantine", action="store_true", help="move failing files to failed/")
     steps.add_parser("integrity", help="derived data unchanged, git changes only in outputs")
+    ev = steps.add_parser("evaluate", help="E05 metrics, gate comparison, timing, decisions")
+    ev.add_argument("--arms", required=True, help="comma-separated arm names")
+    ev.add_argument("--chosen", help="chosen arm, for the error-reading sample")
 
 
 def run(args: argparse.Namespace) -> None:
@@ -73,3 +83,5 @@ def run(args: argparse.Namespace) -> None:
         verify(paths, args.arm, args.quarantine)
     elif args.step == "integrity":
         integrity(paths)
+    elif args.step == "evaluate":
+        evaluate(paths, args.arms.split(","), args.chosen)
