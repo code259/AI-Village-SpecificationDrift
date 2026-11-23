@@ -52,6 +52,7 @@ RAMP_STEP = 5  # added to the cap ...
 RAMP_EVERY = 5  # ... after this many consecutive `ok` ends
 PAUSE_BASE_S = 120.0  # pause after a rate/usage-limit end, doubling per consecutive one
 PAUSE_MAX_S = 1800.0
+LIMIT_EVENT_S = 300.0  # limit ends this close together are one event
 INFRA_BACKOFF_BASE_S = 120.0  # per-unit wait after an infra failure, doubling
 INFRA_BACKOFF_MAX_S = 1800.0
 MAX_INFRA_FAILURES = 5  # then the unit is reported `stuck` for a human to look at
@@ -106,13 +107,21 @@ class Controller:
 
 def controller(runs: dict[str, Run], target: int, start: int = RAMP_START) -> Controller:
     """The concurrency cap, replayed from the ends in order: ramp up from `start` by
-    `RAMP_STEP` per `RAMP_EVERY` consecutive `ok` ends; halve and pause on a limit end."""
+    `RAMP_STEP` per `RAMP_EVERY` consecutive `ok` ends; halve and pause on a limit event
+    (limit ends within `LIMIT_EVENT_S` of each other are one event)."""
     cap, streak, limits = min(start, target), 0, 0
-    paused_until = None
+    paused_until, last_limit = None, None
     ends = sorted((r for r in runs.values() if r.end), key=lambda r: r.end["ended_at"])
     for r in ends:
         outcome = r.end["outcome"]
         if outcome in LIMIT_OUTCOMES:
+            same_event = (
+                last_limit is not None
+                and (r.ended_at - last_limit).total_seconds() <= LIMIT_EVENT_S
+            )
+            last_limit = r.ended_at
+            if same_event:
+                continue  # in-flight runs hitting one limit together count once
             limits += 1
             cap, streak = max(1, cap // 2), 0
             wait = min(PAUSE_BASE_S * 2 ** (limits - 1), PAUSE_MAX_S)

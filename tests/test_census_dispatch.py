@@ -184,3 +184,10 @@ def test_control_tier_batches_hide_the_goal_key(tmp_path):
     (s,) = d.next_runs(plain, T0, max_runs=1)
     batch = json.loads((plain.paths.root / d.read_runs(plain.log)[s["run_id"]].batch).read_text())
     assert all(e["goal_key"] == "g" for e in batch["units"])
+
+
+def test_simultaneous_limit_ends_are_one_event():
+    burst = {f"x{i}": _run(f"x{i}", "usage_limit", 20) for i in range(10)}
+    ctl = d.controller(burst, 15)
+    assert ctl.cap == d.RAMP_START // 2
+    assert ctl.paused_until == T0 + timedelta(minutes=20, seconds=d.PAUSE_BASE_S)
