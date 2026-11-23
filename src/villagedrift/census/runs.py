@@ -170,7 +170,7 @@ def integrity_problems(paths: ExperimentPaths) -> list[str]:
     problems += [f"derived file missing: {k}" for k in base.keys() - now.keys()]
     allowed = tuple(
         str((paths.exp / d).relative_to(paths.root))
-        for d in ("units", "batches", "verify", "runs.jsonl", "integrity_baseline.json")
+        for d in ("units", "batches", "verify", "results", "runs.jsonl", "integrity_baseline.json")
     )
     status = subprocess.run(
         ["git", "status", "--porcelain", "--untracked-files=all"],
