@@ -56,6 +56,7 @@ class Tier:
     concurrency: int = DEFAULT_CONCURRENCY
     timeout_min: float = DEFAULT_TIMEOUT_MIN
     control: str | None = None  # name of a control spec (data/control/<name>.json)
+    ramp_start: int | None = None  # runs in flight at the start (None: dispatch.RAMP_START)
 
     @property
     def kind(self) -> str:
@@ -92,6 +93,7 @@ def load_pipeline(root: Path, exp: Path) -> Pipeline:
             brief=t["brief"], batch_size=t["batch_size"], units=t["units"],
             reuse=tuple(t.get("reuse", ())), concurrency=concurrency,
             timeout_min=t.get("timeout_min", DEFAULT_TIMEOUT_MIN), control=t.get("control"),
+            ramp_start=t.get("ramp_start"),
         )  # fmt: skip
     return Pipeline(exp, cfg["dataset_revision"], tiers)
 

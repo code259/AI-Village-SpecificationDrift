@@ -104,10 +104,10 @@ class Controller:
     paused_until: datetime | None
 
 
-def controller(runs: dict[str, Run], target: int) -> Controller:
-    """The concurrency cap, replayed from the ends in order: ramp up from `RAMP_START` by
+def controller(runs: dict[str, Run], target: int, start: int = RAMP_START) -> Controller:
+    """The concurrency cap, replayed from the ends in order: ramp up from `start` by
     `RAMP_STEP` per `RAMP_EVERY` consecutive `ok` ends; halve and pause on a limit end."""
-    cap, streak, limits = min(RAMP_START, target), 0, 0
+    cap, streak, limits = min(start, target), 0, 0
     paused_until = None
     ends = sorted((r for r in runs.values() if r.end), key=lambda r: r.end["ended_at"])
     for r in ends:
@@ -122,6 +122,10 @@ def controller(runs: dict[str, Run], target: int) -> Controller:
             if streak >= RAMP_EVERY:
                 cap, streak = min(target, cap + RAMP_STEP), 0
     return Controller(cap, paused_until)
+
+
+def tier_controller(tier: Tier, runs: dict[str, Run]) -> Controller:
+    return controller(runs, tier.concurrency, tier.ramp_start or RAMP_START)
 
 
 @dataclass(frozen=True)
@@ -266,7 +270,7 @@ def next_runs(ctx: Context, now: datetime, max_runs: int | None = None) -> list[
     by_uid = {e["unit_id"]: e for e in entries}
     runs = read_runs(ctx.log)
     close_timed_out(ctx.paths, ctx.tier, runs, now, ctx.verify, by_uid)
-    ctl = controller(runs, ctx.tier.concurrency)
+    ctl = tier_controller(ctx.tier, runs)
     if ctl.paused_until and now < ctl.paused_until:
         return []
     open_runs = sum(r.end is None for r in runs.values())
@@ -361,7 +365,7 @@ def status(ctx: Context, now: datetime) -> dict:
         for out in r.end.get("unit_outcomes", {}).values()
     )  # fmt: skip
     per_unit = sum(minutes) / labelled if labelled else None
-    ctl = controller(runs, ctx.tier.concurrency)
+    ctl = tier_controller(ctx.tier, runs)
     remaining = counts["queued"] + counts["in_flight"] + counts["backoff"]
     eta_h = remaining * per_unit / ctl.cap / 60 if per_unit is not None else None
     reused = sum(1 for u in done if not (ctx.paths.label_dir(ctx.tier.brief, ctx.tier.name)
