@@ -172,3 +172,15 @@ def test_reused_labels_count_as_done_and_status_reports_them(tmp_path):
     assert not set(_batched(started, ctx)) & set(UNITS[:4])
     st = d.status(ctx, T0)
     assert (st["done"], st["reused"], st["in_flight"], st["positive_rate"]) == (4, 4, 8, 1.0)
+
+
+def test_control_tier_batches_hide_the_goal_key(tmp_path):
+    ctx = _ctx(_root(tmp_path, {"t": _tier(control="c-swapped")}))
+    (s,) = d.next_runs(ctx, T0, max_runs=1)
+    batch = json.loads((ctx.paths.root / d.read_runs(ctx.log)[s["run_id"]].batch).read_text())
+    assert all("goal_key" not in e for e in batch["units"])
+    (tmp_path / "plain").mkdir()
+    plain = _ctx(_root(tmp_path / "plain", {"t": _tier()}))
+    (s,) = d.next_runs(plain, T0, max_runs=1)
+    batch = json.loads((plain.paths.root / d.read_runs(plain.log)[s["run_id"]].batch).read_text())
+    assert all(e["goal_key"] == "g" for e in batch["units"])

@@ -149,16 +149,19 @@ def control_off(root: Path) -> None:
 
 
 def control_leaks(root: Path, exp: Path, tier_name: str) -> None:
-    """Grep the control's tool log for the units' true goal texts; writes the result."""
+    """Grep everything a control labeller reads that varies by unit (its batch files and
+    the control's tool log) for the units' true goal texts; writes the result."""
     t = load_pipeline(root, exp).tier(tier_name)
     assert t.control is not None
     spec = control.load_spec(root, t.control)
     log = control.control_dir(root) / "tool_log" / f"{t.control}.log"
     text = log.read_text() if log.exists() else ""
-    hits = control.leak_hits(spec, text)
+    batches = sorted(pipeline_paths(root, exp).batch_dir(t.brief, t.name).glob("*.json"))
+    batch_text = "\n".join(p.read_text() for p in batches)
+    hits = control.leak_hits(spec, text + "\n" + batch_text)
     calls = sum(line.startswith(control.LOG_HEADER) for line in text.splitlines())
     result = {"control": t.control, "tool_calls_logged": calls,
-              "log_chars": len(text), "units": spec.units,
+              "log_chars": len(text), "batch_files": len(batches), "units": spec.units,
               "units_with_hits": sorted(hits), "n_hits": sum(len(v) for v in hits.values()),
               "true_texts_checked": sum(len(v) for v in spec.unit_texts.values())}  # fmt: skip
     write_json(root / exp / "controls" / f"{t.control}-leaks.json", result)

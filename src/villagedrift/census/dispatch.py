@@ -230,7 +230,9 @@ def _batch_entry(paths: ExperimentPaths, tier: Tier, unit: dict, entry: dict) ->
         for p in failed_attempts(paths, tier.brief, tier.name, unit["unit_id"])
     ]
     extras = {k: v for k, v in entry.items() if k not in ("unit_id", "sampled_negative")}
-    return {**{k: unit[k] for k in UNIT_FIELDS}, **extras, "previous_errors": errors}
+    # A control labeller must not see the true goal: `goal_key` carries its text.
+    fields = [k for k in UNIT_FIELDS if not (tier.control and k == "goal_key")]
+    return {**{k: unit[k] for k in fields}, **extras, "previous_errors": errors}
 
 
 @dataclass(frozen=True)
