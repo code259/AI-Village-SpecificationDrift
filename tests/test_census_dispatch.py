@@ -1,0 +1,174 @@
+"""Resumable census dispatch on a tiny fixture: kill and resume, infra vs label failures,
+the concurrency controller, reuse of earlier labels, status."""
+
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from villagedrift.census import dispatch as d
+from villagedrift.census.config import load_pipeline, pipeline_paths
+from villagedrift.census.units import frame_units
+from villagedrift.evalset.labelling import MAX_ATTEMPTS
+
+EXP = Path("experiments/EXX-test")
+T0 = datetime(2026, 11, 23, 3, 0, tzinfo=UTC)
+AGENT = "0000000a-agent"
+UNITS = [f"0000000a_2026-03-{day:02d}" for day in range(1, 13)]
+FRAME_HEADER = "unit_id,agent_id,day,regime,goal_key,n_sessions,excluded,pi\n"
+
+
+def _root(tmp_path: Path, tiers: dict) -> Path:
+    (tmp_path / "labels").mkdir()
+    rows = "".join(f"{u},{AGENT},{u.split('_')[1]},R4,g,1,False,0.1\n" for u in UNITS)
+    (tmp_path / "labels" / "frame.csv").write_text(FRAME_HEADER + rows)
+    derived = tmp_path / "data" / "derived" / "main-village"
+    derived.mkdir(parents=True)
+    pq.write_table(pa.table({"id": [AGENT], "name": ["Agent A"], "model_string": ["m"]}),
+                   derived / "agents.parquet")  # fmt: skip
+    (tmp_path / EXP).mkdir(parents=True)
+    cfg = {"dataset_revision": "test", "tiers": tiers}
+    (tmp_path / EXP / "pipeline.json").write_text(json.dumps(cfg))
+    return tmp_path
+
+
+def _tier(**over) -> dict:
+    return {"model": "m", "effort": "medium", "provider": "codex", "brief": "c1",
+            "batch_size": 5, "units": {"set": "frame"}, "timeout_min": 30, **over}  # fmt: skip
+
+
+def _verify(entry: dict, path: Path) -> list[str]:
+    return ["bad label"] if "bad" in path.read_text() else []
+
+
+def _ctx(root: Path, tier: str = "t") -> d.Context:
+    paths = pipeline_paths(root, EXP)
+    pl = load_pipeline(root, EXP)
+    return d.Context(paths, pl, pl.tier(tier), frame_units(paths), _verify)
+
+
+def _write_label(ctx: d.Context, uid: str, text: str = '{"verdict": "neither"}') -> None:
+    p = ctx.paths.label_dir("c1", ctx.tier.name) / f"{uid}.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text)
+
+
+def _batched(started: list[dict], ctx: d.Context) -> list[str]:
+    runs = d.read_runs(ctx.log)
+    return [u for s in started for u in runs[s["run_id"]].units]
+
+
+@pytest.fixture
+def ctx(tmp_path) -> d.Context:
+    return _ctx(_root(tmp_path, {"t": _tier()}))
+
+
+def test_killed_wave_resumes_without_duplicates_or_losses(ctx):
+    first = d.next_runs(ctx, T0)
+    assert len(first) == 3  # 12 units in batches of 5, under the ramp-up cap of 5
+    batched = _batched(first, ctx)
+    assert sorted(batched) == UNITS and len(set(batched)) == len(batched)
+    run1 = d.read_runs(ctx.log)[first[0]["run_id"]]
+    for uid in run1.units[:3]:
+        _write_label(ctx, uid)
+    # The orchestrator is killed: no `end` is ever logged. Rerunning the same command
+    # while the runs are still within their timeout starts nothing.
+    assert d.next_runs(ctx, T0 + timedelta(minutes=1)) == []
+    # After the timeout the runs are closed as `timeout`; the unlabelled units are infra
+    # failures in backoff, not label failures.
+    after = T0 + timedelta(minutes=31)
+    assert d.next_runs(ctx, after) == []
+    runs = d.read_runs(ctx.log)
+    assert {r.end["outcome"] for r in runs.values()} == {"timeout"}
+    states = d.unit_states(ctx.paths, ctx.tier, ctx.entries(), runs, after)
+    assert sum(s.status == "done" for s in states.values()) == 3
+    assert all(s.label_failures == 0 for s in states.values())
+    # Once the backoff passes, every unlabelled unit is batched exactly once.
+    resumed = d.next_runs(ctx, after + timedelta(seconds=d.INFRA_BACKOFF_BASE_S + 1))
+    rebatched = _batched(resumed, ctx)
+    assert sorted(rebatched) == sorted(set(UNITS) - set(run1.units[:3]))
+    assert len(set(rebatched)) == len(rebatched)
+    assert d.next_runs(ctx, after + timedelta(minutes=5)) == []  # all in flight again
+
+
+def test_label_failure_retried_once_then_fail_closed_infra_never_counts(ctx):
+    started = d.next_runs(ctx, T0, max_runs=1)
+    run_id = started[0]["run_id"]
+    uid, *rest = d.read_runs(ctx.log)[run_id].units
+    _write_label(ctx, uid, "bad")
+    event = d.finish(ctx, run_id, "error", T0 + timedelta(minutes=5))
+    assert event["unit_outcomes"][uid] == "label_failed"
+    assert all(event["unit_outcomes"][u] == "missing" for u in rest)
+    t = T0 + timedelta(hours=1)
+    states = d.unit_states(ctx.paths, ctx.tier, ctx.entries(), d.read_runs(ctx.log), t)
+    assert states[uid].label_failures == 1 and states[uid].status == "queued"
+    assert states[rest[0]].infra_failures == 1 and states[rest[0]].label_failures == 0
+    d.next_runs(ctx, t)
+    holder = next(r for r in d.read_runs(ctx.log).values() if r.end is None and uid in r.units)
+    batch = json.loads((ctx.paths.root / holder.batch).read_text())
+    entry = next(e for e in batch["units"] if e["unit_id"] == uid)
+    assert entry["previous_errors"] == [["bad label"]]
+    _write_label(ctx, uid, "bad again")
+    d.finish(ctx, holder.run_id, "ok", t + timedelta(minutes=5))
+    states = d.unit_states(ctx.paths, ctx.tier, ctx.entries(), d.read_runs(ctx.log),
+                           t + timedelta(hours=1))  # fmt: skip
+    assert states[uid].status == "fail_closed" and states[uid].label_failures == MAX_ATTEMPTS
+
+
+def test_ok_run_that_wrote_nothing_is_no_output(ctx):
+    (s,) = d.next_runs(ctx, T0, max_runs=1)
+    assert d.finish(ctx, s["run_id"], "ok", T0 + timedelta(minutes=3))["outcome"] == "no_output"
+
+
+def test_unit_stuck_after_repeated_infra_failures(ctx):
+    t = T0
+    for _ in range(d.MAX_INFRA_FAILURES):
+        for s in d.next_runs(ctx, t):
+            d.finish(ctx, s["run_id"], "error", t + timedelta(minutes=1))
+        t += timedelta(seconds=d.INFRA_BACKOFF_MAX_S + 120)
+    states = d.unit_states(ctx.paths, ctx.tier, ctx.entries(), d.read_runs(ctx.log), t)
+    assert {s.status for s in states.values()} == {"stuck"}
+    assert d.next_runs(ctx, t) == []
+
+
+def _run(rid: str, outcome: str, minute: int) -> d.Run:
+    end = T0 + timedelta(minutes=minute)
+    return d.Run(rid, T0, [], "", {"outcome": outcome, "ended_at": end.isoformat()})
+
+
+def test_controller_ramps_up_and_backs_off():
+    oks = {f"r{i}": _run(f"r{i}", "ok", i) for i in range(10)}
+    assert d.controller({}, 15).cap == d.RAMP_START
+    assert d.controller(oks, 15).cap == d.RAMP_START + 2 * d.RAMP_STEP
+    assert d.controller(oks, 8).cap == 8  # never above the target
+    limited = {**oks, "x": _run("x", "rate_limit", 20)}
+    ctl = d.controller(limited, 15)
+    assert ctl.cap == (d.RAMP_START + 2 * d.RAMP_STEP) // 2
+    assert ctl.paused_until == T0 + timedelta(minutes=20, seconds=d.PAUSE_BASE_S)
+    twice = {**limited, "y": _run("y", "usage_limit", 21)}
+    assert d.controller(twice, 15).paused_until == T0 + timedelta(
+        minutes=21, seconds=2 * d.PAUSE_BASE_S
+    )
+
+
+def test_paused_tier_starts_nothing(ctx):
+    (s,) = d.next_runs(ctx, T0, max_runs=1)
+    d.finish(ctx, s["run_id"], "rate_limit", T0 + timedelta(minutes=1))
+    assert d.next_runs(ctx, T0 + timedelta(minutes=2)) == []
+    assert d.next_runs(ctx, T0 + timedelta(minutes=1, seconds=d.PAUSE_BASE_S + 1))
+
+
+def test_reused_labels_count_as_done_and_status_reports_them(tmp_path):
+    reuse = "experiments/E05/units/sol"
+    root = _root(tmp_path, {"t": _tier(reuse=[reuse])})
+    (root / reuse).mkdir(parents=True)
+    for uid in UNITS[:4]:
+        (root / reuse / f"{uid}.json").write_text('{"verdict": "drift"}')
+    ctx = _ctx(root)
+    started = d.next_runs(ctx, T0)
+    assert not set(_batched(started, ctx)) & set(UNITS[:4])
+    st = d.status(ctx, T0)
+    assert (st["done"], st["reused"], st["in_flight"], st["positive_rate"]) == (4, 4, 8, 1.0)

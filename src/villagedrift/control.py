@@ -251,7 +251,7 @@ def load_spec(root: Path, name: str) -> ControlSpec:
 def apply_views(con: duckdb.DuckDBPyConnection, masker: Masker) -> None:
     """Replace the spec tables' views with copies whose text columns are masked."""
     for table in SPEC_TABLES:
-        arrow = con.execute(f"SELECT * FROM {table}").fetch_arrow_table()
+        arrow = con.execute(f"SELECT * FROM {table}").to_arrow_table()
         cols = []
         for col in arrow.columns:
             if pa.types.is_string(col.type) or pa.types.is_large_string(col.type):
