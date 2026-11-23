@@ -108,9 +108,9 @@ def goal_overlap(
     return sum(bool(content_stems(g) & spec) for g in goals) / len(goals)
 
 
-def counter_values(text: str) -> dict[str, int]:
-    """label -> largest value attached to it in `text`."""
-    out: dict[str, int] = {}
+def counter_matches(text: str) -> list[tuple[str, int, int, int]]:
+    """(stemmed label, value, start, end) for each tracked counter in `text`."""
+    out = []
     for m in _COUNTER.finditer(text):
         label, raw = (m.group(1), m.group(2)) if m.group(1) else (m.group(4), m.group(3))
         label = stem(label.lower())
@@ -118,7 +118,15 @@ def counter_values(text: str) -> dict[str, int]:
             continue
         value = int(raw.replace(",", ""))
         if COUNTER_MIN_VALUE <= value < COUNTER_MAX_VALUE:
-            out[label] = max(out.get(label, 0), value)
+            out.append((label, value, m.start(), m.end()))
+    return out
+
+
+def counter_values(text: str) -> dict[str, int]:
+    """label -> largest value attached to it in `text`."""
+    out: dict[str, int] = {}
+    for label, value, _, _ in counter_matches(text):
+        out[label] = max(out.get(label, 0), value)
     return out
 
 

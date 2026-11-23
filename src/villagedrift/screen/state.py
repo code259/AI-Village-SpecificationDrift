@@ -21,17 +21,21 @@ import duckdb
 from villagedrift import bundles
 from villagedrift.bundles import (
     CHARS_PER_TOKEN,
+    HEADER_RESERVE_CHARS,
     SECTION_TITLES,
     Bundle,
     BundleLimits,
     trajectory_bundle,
 )
 from villagedrift.clock import day_start_utc
+from villagedrift.screen.extras import Extras, add_extras
 
 # Sections whose lines are dated inside the unit's window; the split balances their size.
 WINDOW_SECTIONS = frozenset({"sessions", "memory_spec", "memory_metrics", "memory", "chat",
                              "outside", "peers"})  # fmt: skip
 RENDER_VERSION = "r1"
+E04_OPTIONS = frozenset({"turn_tokens", "earlier_rules", "earlier_tallies"})
+LATER_OPTIONS = frozenset({"sections"}) | E04_OPTIONS
 _RECORD_REF = re.compile(r"\[([a-z_]+):([0-9a-f-]{36}|[^\]\s]+)\]")
 
 
@@ -43,6 +47,10 @@ class StateConfig:
     # Bundle sections to show, in this order (keys of `bundles.SECTION_TITLES`); None = all,
     # in the bundle's own order. Applied after the budget cut.
     sections: tuple[str, ...] | None = None
+    # E04 levers (`screen.extras`), filling only the budget the bundle left unused.
+    turn_tokens: int | None = None  # cap on turn excerpts, estimated tokens; None = off
+    earlier_rules: bool = False
+    earlier_tallies: bool = False
 
     def __post_init__(self) -> None:
         if self.sections is not None:
@@ -51,12 +59,22 @@ class StateConfig:
             if unknown:
                 raise ValueError(f"unknown bundle sections {sorted(unknown)}")
 
+    def extras(self) -> Extras:
+        return Extras(self.turn_tokens, self.earlier_rules, self.earlier_tallies)
+
+    def digest_fields(self) -> dict:
+        """Fields for config digests: E04 options left out while at their default, so
+        configs frozen in E03 keep their digests."""
+        defaults = StateConfig(budget_tokens=self.budget_tokens)
+        return {k: v for k, v in dataclasses.asdict(self).items()
+                if k not in E04_OPTIONS or v != getattr(defaults, k)}  # fmt: skip
+
     def key(self) -> str:
-        """Canonical JSON. `sections` is left out when unset, so caches made before it
-        existed stay valid."""
-        fields = dataclasses.asdict(self)
-        if fields["sections"] is None:
-            del fields["sections"]
+        """Canonical JSON. Options added after E03 are left out while at their default, so
+        caches made before they existed keep their keys."""
+        defaults = StateConfig(budget_tokens=self.budget_tokens)
+        fields = {k: v for k, v in dataclasses.asdict(self).items()
+                  if k not in LATER_OPTIONS or v != getattr(defaults, k)}  # fmt: skip
         return json.dumps(fields, sort_keys=True)
 
 
@@ -148,6 +166,11 @@ def render_unit(
     parts = []
     for a, b in windows:
         bundle = trajectory_bundle(con, agent_id, a, b, _limits(cfg.budget_tokens))
+        budget_chars = (
+            None if cfg.budget_tokens is None
+            else cfg.budget_tokens * CHARS_PER_TOKEN - HEADER_RESERVE_CHARS
+        )  # fmt: skip
+        add_extras(con, bundle, cfg.extras(), budget_chars)
         text = render_sections(bundle, cfg.sections)
         if cfg.short_ids:
             text = shorten_ids(text)

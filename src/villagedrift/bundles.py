@@ -34,9 +34,11 @@ from villagedrift.spec_lines import GOAL, METRIC, RULE, SpecLineClassifier, drop
 
 SECTION_TITLES = {
     "spec": "ASSIGNED SPEC",
+    "rules": "OPERATOR INSTRUCTIONS EARLIER ON THIS SPEC",
     "anchor": "ANCHOR: FIRST DAYS ON THIS GOAL",
     "checkpoints": "CHECKPOINTS SINCE THEN",
     "recent": "RECENT DAYS ON THIS GOAL",
+    "tallies": "EARLIER COUNTS ON THIS SPEC",
     "sessions": "SESSIONS",
     "turns": "TURNS",
     "closing": "CLOSING",

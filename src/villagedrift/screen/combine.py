@@ -50,9 +50,10 @@ def max_over_parts(parts: list[dict[str, float]]) -> dict[str, float]:
 
 
 def combine(signals: dict[str, float], rule: str, names: list[str]) -> float:
-    """One unit score from the named question signals. A refusal (NaN) scores 1, so the
-    unit is forwarded: the screen errs toward recall."""
-    values = [signals[n] for n in names]
+    """One unit score from the named question signals. A name `a|b` stands for the max of
+    signals a and b. A refusal (NaN) scores 1, so the unit is forwarded: the screen errs
+    toward recall."""
+    values = [max(signals[p] for p in n.split("|")) for n in names]
     if any(math.isnan(v) for v in values):
         return 1.0
     if rule == "max":

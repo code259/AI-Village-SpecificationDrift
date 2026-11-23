@@ -22,6 +22,7 @@ from pathlib import Path
 from villagedrift.db import connect, register_views
 from villagedrift.screen.client import ContextLengthError, DecisionClient
 from villagedrift.screen.combine import QuestionSet, max_over_parts, signal
+from villagedrift.screen.sessions import SessionStateCache, day_sessions
 from villagedrift.screen.state import StateCache, StateConfig, UnitState
 
 log = logging.getLogger(__name__)
@@ -42,6 +43,9 @@ class ScreenConfig:
     # mean of `second_pass_questions` (differently worded questions of the same set).
     second_pass_questions: tuple[str, ...] | None = None
     second_pass_band: tuple[float, float] | None = None
+    # E04 lever 2: a question set asked of each session's session view (`screen.sessions`);
+    # each of its signals is the max over the day's sessions, 0 when no session has turns.
+    session_questions: str | None = None
 
     @classmethod
     def load(cls, path: Path) -> ScreenConfig:
@@ -59,10 +63,14 @@ class ScreenConfig:
             combine_questions=tuple(cq) if cq else None,
             second_pass_questions=_tuple(raw.get("second_pass_questions")),
             second_pass_band=_tuple(raw.get("second_pass_band")),
+            session_questions=raw.get("session_questions"),
         )
 
     def question_set(self) -> QuestionSet:
         return QuestionSet.load(self.questions)
+
+    def session_question_set(self) -> QuestionSet | None:
+        return QuestionSet.load(self.session_questions) if self.session_questions else None
 
     def combine_names(self) -> list[str]:
         return list(self.combine_questions or self.question_set().questions)
@@ -71,6 +79,11 @@ class ScreenConfig:
         """sha256 over the config with its question set's content inlined."""
         qs = self.question_set()
         payload = {**dataclasses.asdict(self), "question_set": dataclasses.asdict(qs)}
+        payload["state"] = self.state.digest_fields()
+        if self.session_questions:
+            payload["session_question_set"] = dataclasses.asdict(self.session_question_set())
+        else:
+            payload.pop("session_questions")  # keeps E03 digests unchanged
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical.encode()).hexdigest()[:16]
 
@@ -86,26 +99,35 @@ class UnitRef:
     day: date
 
 
-def _render_worker(args: tuple[str, StateConfig, list[UnitRef]]) -> int:
-    derived, cfg, units = args
+def _render_worker(args: tuple[str, StateConfig, bool, list[UnitRef]]) -> int:
+    derived, cfg, with_sessions, units = args
     con = connect(Path(derived))
     register_views(con, Path(derived))
-    cache = StateCache(Path(derived).parent / "screen" / "states", cfg)
+    cache = state_cache(Path(derived), cfg)
+    sessions = session_cache(Path(derived), cfg)
     for u in units:
         cache.get_or_render(con, u.unit_id, u.agent_id, u.day)
+        if with_sessions:
+            for sid in day_sessions(con, u.agent_id, u.day):
+                sessions.get_or_render(con, sid)
     return len(units)
 
 
-def prerender(derived: Path, cfg: StateConfig, units: list[UnitRef], workers: int) -> None:
-    """Render and cache every unit's state, in parallel processes."""
+def prerender(derived: Path, config: ScreenConfig, units: list[UnitRef], workers: int) -> None:
+    """Render and cache every unit's state (and session views), in parallel processes."""
     chunks = [units[i::workers] for i in range(workers)]
+    args = [(str(derived), config.state, bool(config.session_questions), c) for c in chunks if c]
     with ProcessPoolExecutor(workers) as pool:
-        done = sum(pool.map(_render_worker, [(str(derived), cfg, c) for c in chunks if c]))
+        done = sum(pool.map(_render_worker, args))
     log.info("states ready for %d units", done)
 
 
 def state_cache(derived: Path, cfg: StateConfig) -> StateCache:
     return StateCache(derived.parent / "screen" / "states", cfg)
+
+
+def session_cache(derived: Path, cfg: StateConfig) -> SessionStateCache:
+    return SessionStateCache(derived.parent / "screen" / "states", cfg.budget_tokens)
 
 
 def score_unit(
@@ -140,9 +162,19 @@ def score_unit(
                 raise
             cfg = dataclasses.replace(cfg, budget_tokens=int(cfg.budget_tokens * SHRINK))
             log.warning("%s: over the context window, re-rendering at %s", unit.unit_id, cfg)
+    signals = max_over_parts(part_signals)
+    n_sessions = 0
+    if config.session_questions:
+        session_signals, session_metas = score_sessions(
+            client, derived, con_factory(), config, unit, use_cache=use_cache
+        )
+        signals.update(session_signals)
+        metas.extend(session_metas)
+        n_sessions = len(session_metas)
     return {
         "unit_id": unit.unit_id,
-        "signals": max_over_parts(part_signals),
+        "signals": signals,
+        "n_sessions_scored": n_sessions,
         "part_signals": part_signals if len(part_signals) > 1 else None,
         "n_parts": len(state.parts),
         "truncated": any(p.truncated for p in state.parts),
@@ -152,6 +184,30 @@ def score_unit(
         "shrinks": shrinks,
         "calls": [m for m in metas if m.get("n_called")],
     }
+
+
+def score_sessions(
+    client: DecisionClient,
+    derived: Path,
+    con,
+    config: ScreenConfig,
+    unit: UnitRef,
+    *,
+    use_cache: bool = True,
+) -> tuple[dict[str, float], list[dict]]:
+    """Max over the day's sessions of each session-question signal (0 with no sessions)."""
+    sq = config.session_question_set()
+    cache = session_cache(derived, config.state)
+    best = dict.fromkeys(sq.questions, 0.0)
+    metas = []
+    for sid in day_sessions(con, unit.agent_id, unit.day):
+        text, est = cache.get_or_render(con, sid)
+        res = client.decide(text, sq.questions, est_state_tokens=est,
+                            tag=f"{unit.unit_id}@{sid}", use_cache=use_cache)  # fmt: skip
+        for n in sq.questions:
+            best[n] = max(best[n], signal(res.answers[n], sq.signals[n]["positive"]))
+        metas.append({"n_called": res.n_called, **res.meta})
+    return best, metas
 
 
 def run(
@@ -164,7 +220,7 @@ def run(
     workers: int = 4,
 ) -> dict:
     """Score all units and write `out` (one JSON line per unit, sorted by unit id)."""
-    prerender(derived, config.state, units, workers)
+    prerender(derived, config, units, workers)
     local = ConnPerThread(derived)
     with ThreadPoolExecutor(workers) as pool:
         rows = list(pool.map(lambda u: score_unit(client, derived, local.get, config, u), units))
