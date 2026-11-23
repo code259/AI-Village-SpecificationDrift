@@ -88,3 +88,9 @@ GPT-6.2 Astra and Claude Opus 5.5 each wrote a design memo (`docs/ideation/gpt-6
 - **Flagged:** OpenRouter lists Liquid as training on prompts, which conflicts with the dataset's no-training terms. This must be resolved before any village data is sent.
 - **Same day:** d1.2-ultra was dropped over the data policy. **Baseten Bison 1** (`baseten/bison-1-20261120`) replaces it. OpenRouter lists it as ZDR with no training, it has a 32k context, costs $0.10/1M input with free output, and is Jev-compatible. The blocker is resolved.
 - **Later the same day:** **Fastino GLiDE 27B** replaces Bison 1 as the screen, because it fits 64k per question so busy days aren't truncated. Bison 1 stays as the dev ablation. GLiDE retains and trains on data by default, so every call sends `store: false` and the client fails closed unless the retention header confirms it. The docs give no pinned versions, so canary re-runs are used to catch silent model updates.
+
+## 9. After E03 (2026-11-23)
+- GLiDE is frozen as `screen-v1`: OOF recall 0.78 at 60% forwarding, with gaming recall at 0.64.
+- **Diagnosis:** 91% of positive labels rest on turn records that the trajectory bundle never shows. Astra fetched them; GLiDE never saw them.
+- **Decision (Nikhil):** don't give up on the screen. E04 adds turn excerpts, per-session gaming scoring, earlier operator rules and earlier tallies to the state.
+- **Pipeline:** a cheap generative tier with tools (GPT-6 Luna or Sol) runs as **T3 subagents**, batched at about 50 units per agent. Its model and batch size are picked on dev. Claude gives the final confirm and exclusion verdicts, because the cheap tier is the same family as the labels.

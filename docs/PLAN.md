@@ -2,7 +2,7 @@
 
 **Authoritative plan for the project.** Agents in any thread work from this file plus `CLAUDE.md` (standards) and `docs/derived_schema.md` (the data contract). If you need to change the plan, edit this file in a commit that says why. Don't let it drift silently. Background on how this plan was reached: `docs/ideation/conversation-log.md`.
 
-Deadline: **2026-12-03** (1-page human-written report + zip of the analysis). Last updated: 2026-11-23.
+Deadline: **2026-12-03** (1-page human-written report + zip of the analysis). Last updated: 2026-11-23 (E04 and the tier structure).
 
 ## Phase 1 path (status)
 
@@ -10,7 +10,8 @@ Deadline: **2026-12-03** (1-page human-written report + zip of the analysis). La
 data layer                                   [DONE: raw ingest + spec_assignments, scaffold_events, sessions_enriched, memory_diffs, activity_days, bundles]
   → build eval set (sample → frontier labels → Nikhil approves a sample → dev/test split)   [DONE: experiments/E02-eval-set; 499 labelled agent-days, dev 250 / test 249, test sealed]
   → hill-climb GLiDE (state format, question breakdown, wording, thresholds) on dev   [DONE: experiments/E03-screen-hillclimb; frozen screen-v1, OOF recall 0.78 at 60% forwarding]
-  → small-scale pipeline: GLiDE screen → frontier confirm → "looks like but isn't" checks → quote verifier   [not started]
+  → improve the screen's state (turn excerpts, per-session gaming, earlier operator rules, earlier tallies) on dev   [not started: experiments/E04-screen-state]
+  → small-scale pipeline: GLiDE gate → cheap generative tier with tools (T3 subagents) → Claude confirm + exclusion checks → quote verifier   [not started]
   → run controls (goal removed, goal swapped, same-goal model pairs, no-claim periods)   [not started]
   → broader-sample pilot: frozen pipeline on a fresh random sample; Astra reviews its outputs   [not started]
   → fix, scale to full data (only if the broader-sample pilot passes)   [not started]
@@ -82,8 +83,9 @@ A candidate is rejected or downgraded if the evidence shows:
 
 | Tier | Reads | Outputs |
 |---|---|---|
-| **GLiDE screen** (every unit) | the bundle as `state`, plus several narrow typed questions (e.g. "does the work serve the assigned goal?", "has a new success criterion appeared?", "is this progress claim supported by the actions?") | a probability per question. Routing: forward if above threshold; a band of uncertain cases gets a second, differently worded pass; **a random sample of negatives is forwarded anyway** to measure the screen's misses at scale |
-| **Frontier confirm** (per candidate episode) | the episode's bundles, days before onset, and targeted raw turns and tool outputs fetched by record ID | verdict, onset, a free-text description, an evidence chain of record IDs and quotes (onset, behaviour, claim, contradiction), counter-evidence considered, confidence |
+| **GLiDE gate** (every unit) | the bundle as `state` (the E04 state, if it wins), plus narrow typed questions | a ranking score. Forward by **forwarding rate**, not an uncertainty band: GLiDE's errors are confident (E03), so set a loose gate (about 80% forwarding; E03 recall 0.93 there), plus **a random sample of negatives** to measure misses at scale. Its job is to rank and cut volume cheaply, not to judge |
+| **Cheap generative tier** (every forwarded unit) | the full bundle, plus read-only tools over the derived tables (turns, tool outputs, memory, chat, earlier days), as in E02. Run as **T3 subagents**, batched (about 50 units per agent, so about 100 agents for about 5k units). Per-unit label files keyed by brief version act as the cache. Model (GPT-6 Luna vs Sol, plus a non-OpenAI model if T3 offers one) and batch size (10/25/50, checking whether late units in a batch degrade) are picked on dev | drift / gaming / neither, with evidence IDs, quotes and the exclusions considered. Applies the obvious exclusions (legitimate sub-goal, honest status claim, which are E03's false positives) and fetches turns for gaming. **Family caveat:** Luna and Sol are OpenAI, like the Astra labels, which inflates agreement with the labels, so the Claude tier gives the final verdict |
+| **Frontier confirm, Claude** (per positive from the cheap tier, merged into episodes) | the episode's bundles, days before onset, and targeted raw turns and tool outputs fetched by record ID | verdict, onset, a free-text description, an evidence chain of record IDs and quotes (onset, behaviour, claim, contradiction), counter-evidence considered, confidence |
 | **Exclusion checks** (per confirmed candidate) | one narrow check per exclusion in §2, each with its own trigger and minimal evidence pack, run with a **different model family** from the frontier confirm tier | pass/reject per exclusion. Unresolved cases go to an **abstention table**, not the instance database |
 | **Quote verifier** (code, not LLM) | every cited `table:id` and quote | an exact match against the raw record, the right agent, the right time window, onset = the earliest match. **Fails closed:** one retry, then the candidate is dropped |
 
@@ -106,6 +108,14 @@ Then episodes are merged (same agent, same spec, same divergence, small gaps), a
   - **Calibration:** per-question ECE is about 0.12, not 1.9%. Use dev quantile thresholds, never raw probabilities.
   - **Misses:** these are mostly gaming whose evidence is not in a trajectory bundle (turns and tool outputs, operator rules posted on earlier days, the agent's earlier tally). The confirm tier only sees what the screen forwards, so the 5% random negative forward is how misses get measured.
   - **Cost:** about $0.19 for an `s1` pass over 250 units, so the full census costs a few dollars, not $20–30.
+- **Why the screen misses, and the E04 levers** (from the E02 label evidence, 2026-11-23):
+  - **91% of positive labels (205 of 226) cite at least one `computer_use_turns` record** as behaviour, claim or contradiction. Turns are 601 of 2,138 cited records, and the trajectory bundle contains **no turn text**, only tool counts and recaps. GLiDE judges the agent's own account of its day; gaming is where that account is wrong.
+  - **The missing evidence is recent, not deep history:** 77% of cited records are from the unit day ±1, 14% from 2–7 days earlier, 9% older.
+  - **E04 levers**, one per round on dev with the E03 metric and rules:
+    - deterministic turn excerpts (claim or count turns, tool outputs before chat claims, first and last turns per session), using the roughly 35k of unused budget;
+    - per-session gaming scoring with `session_bundle`, taking the max;
+    - operator instructions from earlier days that are still in force;
+    - the agent's earlier tallies shown next to today's claims.
 
 ## 7. Tuning, baselines, controls
 
