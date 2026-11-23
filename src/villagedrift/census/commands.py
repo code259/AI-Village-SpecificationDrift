@@ -15,7 +15,7 @@ from pathlib import Path
 
 from villagedrift import control
 from villagedrift.census import calibration, dispatch, instances, pipeline, runs
-from villagedrift.census.config import Tier, load_pipeline
+from villagedrift.census.config import Tier, load_pipeline, pipeline_paths
 from villagedrift.census.evaluate import evaluate_all
 from villagedrift.census.runs import ExperimentPaths
 from villagedrift.evalset.commands import _connect
@@ -109,17 +109,27 @@ def status_cmd(root: Path, exp: Path, tier: str | None) -> None:
               + f"  {fmt(st['eta_hours']):>5}")  # fmt: skip
 
 
-def control_build(root: Path, exp: Path, tier_name: str) -> None:
-    """Write the tier's control spec to data/ and its id-only record to <exp>/controls/."""
-    ctx = pipeline.context(root, exp, tier_name)
-    t = ctx.tier
-    if t.control is None:
-        raise SystemExit(f"{t.name} has no control")
-    kind = next(k for k in control.CONTROL_KINDS if k in t.control)
-    ids = [e["unit_id"] for e in ctx.entries()]
-    spec = control.build_control(pipeline.connection(ctx.paths), t.control, kind, ids)
-    write_json(control.spec_path(root, t.control), spec.to_json())
-    write_json(ctx.paths.exp / "controls" / f"{t.control}.json", spec.public_record())
+def control_build(
+    root: Path, exp: Path, tier_name: str | None, name: str | None, kind: str | None,
+    units_file: Path | None,
+) -> None:  # fmt: skip
+    """Write a control spec to data/ and its id-only record to <exp>/controls/: for a
+    control tier's units, or for a named control over a file of unit ids (GLiDE controls)."""
+    if tier_name is not None:
+        ctx = pipeline.context(root, exp, tier_name)
+        if ctx.tier.control is None:
+            raise SystemExit(f"{tier_name} has no control")
+        name = ctx.tier.control
+        kind = next(k for k in control.CONTROL_KINDS if k in name)
+        ids = [e["unit_id"] for e in ctx.entries()]
+    elif name and kind and units_file:
+        ids = units_file.read_text().split()
+    else:
+        raise SystemExit("control-build needs --tier, or --name, --kind and --units")
+    paths = pipeline_paths(root, exp)
+    spec = control.build_control(pipeline.connection(paths), name, kind, ids)
+    write_json(control.spec_path(root, name), spec.to_json())
+    write_json(paths.exp / "controls" / f"{name}.json", spec.public_record())
     print(json.dumps(spec.public_record(), indent=1))
 
 
@@ -197,8 +207,12 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     fin.add_argument("--note", default="")
     sta = steps.add_parser("status", help="per-tier progress; writes <exp>/status.json")
     sta.add_argument("--tier")
+    cb = steps.add_parser("control-build", help="build a control spec (data/control)")
+    cb.add_argument("--tier", help="a control tier (its units and control name)")
+    cb.add_argument("--name", help="or: a control name, with --kind and --units")
+    cb.add_argument("--kind", choices=control.CONTROL_KINDS)
+    cb.add_argument("--units", type=Path, help="file of unit ids")
     for name, helptext in (
-        ("control-build", "build a control tier's spec (data/control)"),
         ("control-on", "activate a control tier's spec for the tools"),
         ("control-leaks", "grep the control tool log for true goal text"),
     ):
@@ -272,7 +286,7 @@ def run_pipeline_step(root: Path, args: argparse.Namespace) -> None:
     elif args.step == "pack":
         pack_cmd(root, exp, args.tier, args.unit)
     elif args.step == "control-build":
-        control_build(root, exp, args.tier)
+        control_build(root, exp, args.tier, args.name, args.kind, args.units)
     elif args.step == "control-on":
         control_on(root, exp, args.tier)
     elif args.step == "control-off":

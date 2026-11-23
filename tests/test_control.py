@@ -39,11 +39,12 @@ def test_swapped_control_uses_another_goal_never_a_true_one(con):
     assert "replacements" not in spec.public_record()
 
 
-def test_every_goal_of_a_control_unit_is_excluded_as_a_substitute(con):
-    spec = c.build_control(con, "sw", "swapped", [UNIT, UNIT_B])
-    # A's day holds every village goal and agent goal of the fixture: nothing is left.
-    assert all(v["substitute"] is None for v in spec.goal_map.values())
-    assert set(spec.replacements.values()) == {c.REMOVED_MARKER}
+def test_swap_leaves_the_umbrella_village_goal_when_an_agent_goal_is_in_force(con):
+    spec = c.build_control(con, "sw", "swapped", [UNIT])
+    assert set(spec.goal_map) == {"agent:ag-1", "kickoff:ev-kick-1", "kickoff:ev-kick-2"}
+    assert spec.goal_map["agent:ag-1"]["substitute"] is None  # no other agent goal exists
+    removed = c.build_control(con, "rm", "removed", [UNIT])
+    assert "village:vg-2" in removed.goal_map  # removal still masks the umbrella
 
 
 def test_spec_views_serve_the_substitute(con, built_root):

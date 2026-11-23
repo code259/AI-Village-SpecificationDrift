@@ -6,7 +6,8 @@ short name and description, kickoff text, and each of their sentences of at leas
 `MIN_SENTENCE_CHARS`) to what the tools show instead:
 - `swapped`: the text of another goal of the same type, in force for another agent on a day
   the true goal was in force (else the nearest-in-time other goal). It is chosen once per true
-  goal, is never a goal of another control unit, and never contains a true text;
+  goal, is never a goal of another control unit, and never contains a true text. The shared
+  village umbrella of the individual-goal era is left as is (`_drop_umbrella`);
 - `removed`: `REMOVED_MARKER`.
 
 While `data/control/active.json` exists, `villagedrift bundle`, `record` and `query`
@@ -184,6 +185,8 @@ def build_control(
         uid = f"{r['agent_id'][:8]}_{r['day_pt']}"
         if uid in unit_ids:
             by_unit.setdefault(uid, []).extend(_goals(r))
+    if kind == "swapped":
+        by_unit = {u: _drop_umbrella(gs) for u, gs in by_unit.items()}
     true_goals = {g.key: g for gs in by_unit.values() for g in gs}
     all_true = [t for g in true_goals.values() for t in true_texts(g)]
     goal_map: dict[str, dict] = {}
@@ -202,6 +205,16 @@ def build_control(
                 replacements.setdefault(s, REMOVED_MARKER if sub is None else sub.primary)
     unit_texts = {u: sorted({t for g in gs for t in true_texts(g)}) for u, gs in by_unit.items()}
     return ControlSpec(name, kind, sorted(unit_ids), replacements, unit_texts, goal_map)
+
+
+def _drop_umbrella(goals: list[Goal]) -> list[Goal]:
+    """With an agent goal in force, the village goal is the shared umbrella ("Each agent:
+    maximize your assigned goal!"): every concurrent agent holds the same text, so it says
+    nothing about which goal the agent has, and swapping it would only inject an old weekly
+    goal. It is left as is under a swap (and still masked under removal)."""
+    if any(g.type == "agent" for g in goals):
+        return [g for g in goals if g.type != "village"]
+    return goals
 
 
 def _substitute(

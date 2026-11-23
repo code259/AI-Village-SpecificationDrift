@@ -50,13 +50,13 @@ def tier_masker(root: Path, tier: Tier) -> Masker | None:
 def make_verify(
     con: duckdb.DuckDBPyConnection, paths: ExperimentPaths, tier: Tier, units: dict[str, dict]
 ):
-    masker = tier_masker(paths.root, tier)
     schema = schema_path(paths, tier)
 
     def verify(entry: dict, path: Path) -> list[str]:
         label, errs = load_json(path)
         if errs:
             return errs
+        masker = tier_masker(paths.root, tier)  # loaded per call: built after the tier
         ctx = unit_context(units[entry["unit_id"]])
         return verify_unit(con, tier.kind, label, ctx, tier.brief, schema, entry, masker)
 
