@@ -9,18 +9,21 @@ bootstrap (`census.evaluate`). Seed units are left out of weighted metrics and c
 
 from __future__ import annotations
 
+import json
 import math
 import statistics
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from villagedrift.census import dispatch
+from villagedrift.census import controls, dispatch
 from villagedrift.census import evaluate as e5
 from villagedrift.census.dispatch import Context
 from villagedrift.census.exclusions import CHECKS, final_kinds
+from villagedrift.census.pipeline import connection
 from villagedrift.census.units import read_label, tier_entries
 from villagedrift.evalset.labelling import POSITIVE_VERDICTS, failed_attempts
+from villagedrift.evalset.store import provenance, write_json
 from villagedrift.screen import evaluate as ev
 from villagedrift.screen import metrics as m
 
@@ -416,3 +419,64 @@ def referral_rates(dev: Dev, stages: Stages, recheck_ids: set[str]) -> dict[str,
     confirmed = {u for u, v in stages.confirm.items() if v in POSITIVE_VERDICTS}
     return {"sol": 1.0, "recheck": share(recheck_ids), "confirm": share(cands),
             "exclusion": share(confirmed)}  # fmt: skip
+
+
+# ---- driver ------------------------------------------------------------------------------
+
+PARTS = ("recheck", "confirm", "exclusion", "e2e", "scale", "controls-smoke", "projection")
+
+
+def _results(ctx: Context, part: str) -> dict:
+    return json.loads((ctx.paths.exp / "results" / f"{part}.json").read_text())
+
+
+def frozen_choices(ctx: Context, stages: dict) -> tuple[bool, set[str]]:
+    """The B and D decisions, read from their results files."""
+    keep = _results(ctx, "recheck")["keep_recheck"]
+    demote = set(_results(ctx, "exclusion")["demoted_to_abstention"])
+    return keep, demote | set(stages.get("demoted_checks", []))
+
+
+def run_part(ctx: Context, part: str, stages: dict) -> dict:
+    """Compute one part's report and write `<exp>/results/<part>.json`."""
+    dev = load(ctx)
+    if part == "recheck":
+        report = recheck_report(ctx, dev, stages["label"], stages["recheck"])
+    elif part == "confirm":
+        report = confirm_report(ctx, dev, stages["confirm_arms"])
+    elif part == "exclusion":
+        report = exclusion_report(ctx, dev, stages["exclusion"])
+    elif part == "e2e":
+        keep, demote = frozen_choices(ctx, stages)
+        tiers = {"sol": stages["label"], "recheck": stages["recheck"],
+                 "confirm": stages["confirm"], "exclusion": stages["exclusion"]}  # fmt: skip
+        report = end_to_end_report(ctx, dev, tiers, keep, demote)
+    elif part == "scale":
+        report = scale_report(ctx, stages["scale"], stages["label"])
+    elif part == "controls-smoke":
+        verdicts = complete(dev.all, tier_verdicts(ctx, stages["label"]))
+        con = connection(ctx.paths)
+        report = {
+            "note": "smoke test on the 250 dev units with the E05 Sol labels; not a result",
+            "same_goal_pairs": controls.same_goal_pairs(verdicts, ctx.units),
+            "no_claim": controls.no_claim(con, verdicts, ctx.units),
+            "scaffold_discontinuity": controls.scaffold_discontinuity(con, verdicts, ctx.units),
+        }
+    elif part == "projection":
+        keep, demote = frozen_choices(ctx, stages)
+        tiers = {"sol": stages["label"], "recheck": stages["recheck"],
+                 "confirm": stages["confirm"], "exclusion": stages["exclusion"]}  # fmt: skip
+        s = pipeline_stages(ctx, dev, tiers, keep, demote)
+        recheck_ids = set(tier_verdicts(ctx, stages["recheck"])) if keep else set()
+        rates = referral_rates(dev, s, recheck_ids)
+        per_unit = {"sol": E05_MINUTES_PER_UNIT, "recheck": minutes(ctx, stages["recheck"]),
+                    "confirm": minutes(ctx, stages["confirm"]),
+                    "exclusion": minutes(ctx, stages["exclusion"])}  # fmt: skip
+        if not keep:
+            rates.pop("recheck")
+        report = projection(rates, {k: v for k, v in per_unit.items() if v is not None})
+    else:
+        raise SystemExit(f"part must be one of {PARTS}")
+    report = {"part": part, "stages": stages, **provenance(ctx.paths), **report}
+    write_json(ctx.paths.exp / "results" / f"{part}.json", report)
+    return report

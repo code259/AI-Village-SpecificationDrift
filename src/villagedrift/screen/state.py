@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -202,12 +203,14 @@ def _code_digest() -> str:
 
 
 class StateCache:
-    """Rendered states under `<root>/<config digest>/<unit_id>.json`."""
+    """Rendered states under `<root>/<config digest>/<unit_id>.json`. With a `masker`
+    (control mode, `villagedrift.control`), each part's text is masked before caching."""
 
-    def __init__(self, root: Path, cfg: StateConfig):
+    def __init__(self, root: Path, cfg: StateConfig, masker: Callable[[str], str] | None = None):
         digest = hashlib.sha256((cfg.key() + _code_digest()).encode()).hexdigest()[:16]
         self.dir = root / digest
         self.cfg = cfg
+        self.masker = masker
 
     def get_or_render(
         self, con: duckdb.DuckDBPyConnection, unit_id: str, agent_id: str, day: date
@@ -217,6 +220,9 @@ class StateCache:
             raw = json.loads(path.read_text())
             return UnitState(unit_id, [StatePart(**p) for p in raw["parts"]], raw["unbudgeted"])
         state = render_unit(con, unit_id, agent_id, day, self.cfg)
+        if self.masker is not None:
+            masked = [dataclasses.replace(p, text=self.masker(p.text)) for p in state.parts]
+            state = dataclasses.replace(state, parts=masked)
         self.dir.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".tmp")
         parts = [dataclasses.asdict(p) for p in state.parts]

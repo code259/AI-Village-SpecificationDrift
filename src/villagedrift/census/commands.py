@@ -14,7 +14,7 @@ import shutil
 from pathlib import Path
 
 from villagedrift import control
-from villagedrift.census import dispatch, instances, pipeline, runs
+from villagedrift.census import calibration, dispatch, instances, pipeline, runs
 from villagedrift.census.config import Tier, load_pipeline
 from villagedrift.census.evaluate import evaluate_all
 from villagedrift.census.runs import ExperimentPaths
@@ -170,6 +170,14 @@ def build_db(root: Path, exp: Path) -> None:
     print(f"-> {out}")
 
 
+def calibrate_cmd(root: Path, exp: Path, part: str) -> None:
+    """One E06 metrics part (`census.calibration`) -> <exp>/results/<part>.json."""
+    ctx = pipeline.context(root, exp, next(iter(load_pipeline(root, exp).tiers)))
+    stages = json.loads((root / exp / "pipeline.json").read_text())["stages"]
+    report = calibration.run_part(ctx, part, stages)
+    print(f"wrote {exp}/results/{part}.json ({len(json.dumps(report))} chars)")
+
+
 def pack_cmd(root: Path, exp: Path, tier: str, uid: str) -> None:
     print(pipeline.pack(pipeline.context(root, exp, tier), uid), end="")
 
@@ -197,6 +205,8 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
         steps.add_parser(name, help=helptext).add_argument("--tier", required=True)
     steps.add_parser("control-off", help="deactivate control mode")
     steps.add_parser("build-db", help="rebuild data/derived/instances from the unit files")
+    cal = steps.add_parser("calibrate", help="E06 metrics for one part")
+    cal.add_argument("--part", required=True, choices=calibration.PARTS)
     pck = steps.add_parser("pack", help="print an exclusion-check evidence pack")
     pck.add_argument("--tier", required=True)
     pck.add_argument("--unit", required=True)
@@ -224,6 +234,8 @@ PIPELINE_STEPS = (
     "control-on",
     "control-off",
     "control-leaks",
+    "build-db",
+    "calibrate",
 )
 
 
@@ -269,3 +281,5 @@ def run_pipeline_step(root: Path, args: argparse.Namespace) -> None:
         control_leaks(root, exp, args.tier)
     elif args.step == "build-db":
         build_db(root, exp)
+    elif args.step == "calibrate":
+        calibrate_cmd(root, exp, args.part)

@@ -2,41 +2,137 @@
   "dataset_revision": "57595f73",
   "tiers": {
     "sol": {
-      "model": "gpt-6.2-sol", "effort": "medium", "provider": "codex", "brief": "c1",
-      "batch_size": 5, "units": {"set": "dev"},
-      "reuse": ["experiments/E05-census-labeller/units/sol-medium"], "timeout_min": 45
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "provider": "codex",
+      "brief": "c1",
+      "batch_size": 5,
+      "units": {
+        "set": "dev"
+      },
+      "reuse": [
+        "experiments/E05-census-labeller/units/sol-medium"
+      ],
+      "timeout_min": 45
     },
     "recheck-astra": {
-      "model": "gpt-6.2-astra", "effort": "xhigh", "provider": "codex", "brief": "c1",
-      "batch_size": 5, "units": {"recheck": {"source": "sol", "cutoff": 0.88}},
+      "model": "gpt-6.2-astra",
+      "effort": "xhigh",
+      "provider": "codex",
+      "brief": "c1",
+      "batch_size": 5,
+      "units": {
+        "recheck": {
+          "source": "sol",
+          "cutoff": 0.88
+        }
+      },
       "timeout_min": 90
     },
     "confirm-opus": {
-      "model": "claude-opus-5-5", "effort": "medium", "provider": "claudeAgent", "brief": "k1",
-      "batch_size": 5, "timeout_min": 90,
-      "units": {"candidates": {"positives_of": ["sol", "recheck-astra"],
-                               "negatives": {"of": "sol", "n": 30, "salt": "e06-confirm-neg"}}}
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "provider": "claudeAgent",
+      "brief": "k1",
+      "batch_size": 5,
+      "timeout_min": 90,
+      "units": {
+        "candidates": {
+          "positives_of": [
+            "sol",
+            "recheck-astra"
+          ],
+          "negatives": {
+            "of": "sol",
+            "n": 30,
+            "salt": "e06-confirm-neg"
+          }
+        }
+      }
     },
     "confirm-sonnet": {
-      "model": "claude-sonnet-5-5", "effort": "high", "provider": "claudeAgent", "brief": "k1",
-      "batch_size": 5, "timeout_min": 90,
-      "units": {"candidates": {"positives_of": ["sol", "recheck-astra"],
-                               "negatives": {"of": "sol", "n": 30, "salt": "e06-confirm-neg"}}}
+      "model": "claude-sonnet-5-5",
+      "effort": "high",
+      "provider": "claudeAgent",
+      "brief": "k1",
+      "batch_size": 5,
+      "timeout_min": 90,
+      "units": {
+        "candidates": {
+          "positives_of": [
+            "sol",
+            "recheck-astra"
+          ],
+          "negatives": {
+            "of": "sol",
+            "n": 30,
+            "salt": "e06-confirm-neg"
+          }
+        }
+      }
     },
     "scale30": {
-      "model": "gpt-6.2-sol", "effort": "medium", "provider": "codex", "brief": "c1",
-      "batch_size": 5, "concurrency": 30, "timeout_min": 45,
-      "units": {"set": "dev", "sample": {"salt": "e06-scale30", "n": 150}}
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "provider": "codex",
+      "brief": "c1",
+      "batch_size": 5,
+      "concurrency": 30,
+      "timeout_min": 45,
+      "units": {
+        "set": "dev",
+        "sample": {
+          "salt": "e06-scale30",
+          "n": 150
+        }
+      }
     },
     "control-swapped-smoke": {
-      "model": "gpt-6.2-sol", "effort": "medium", "provider": "codex", "brief": "c1",
-      "batch_size": 5, "timeout_min": 45, "control": "e06-swapped-smoke",
-      "units": {"set": "dev", "sample": {"salt": "e06-control", "n": 5, "era": "individual"}}
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "provider": "codex",
+      "brief": "c1",
+      "batch_size": 5,
+      "timeout_min": 45,
+      "control": "e06-swapped-smoke",
+      "units": {
+        "set": "dev",
+        "sample": {
+          "salt": "e06-control",
+          "n": 5,
+          "era": "individual"
+        }
+      }
     },
     "control-removed-smoke": {
-      "model": "gpt-6.2-sol", "effort": "medium", "provider": "codex", "brief": "c1",
-      "batch_size": 5, "timeout_min": 45, "control": "e06-removed-smoke",
-      "units": {"set": "dev", "sample": {"salt": "e06-control", "n": 5, "era": "individual"}}
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "provider": "codex",
+      "brief": "c1",
+      "batch_size": 5,
+      "timeout_min": 45,
+      "control": "e06-removed-smoke",
+      "units": {
+        "set": "dev",
+        "sample": {
+          "salt": "e06-control",
+          "n": 5,
+          "era": "individual"
+        }
+      }
     }
+  },
+  "stages": {
+    "label": "sol",
+    "recheck": "recheck-astra",
+    "confirm_arms": [
+      "confirm-opus",
+      "confirm-sonnet"
+    ],
+    "scale": "scale30",
+    "controls": [
+      "control-swapped-smoke",
+      "control-removed-smoke"
+    ]
   }
 }
