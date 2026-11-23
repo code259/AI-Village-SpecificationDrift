@@ -191,3 +191,13 @@ def test_simultaneous_limit_ends_are_one_event():
     ctl = d.controller(burst, 15)
     assert ctl.cap == d.RAMP_START // 2
     assert ctl.paused_until == T0 + timedelta(minutes=20, seconds=d.PAUSE_BASE_S)
+
+
+def test_reverify_quarantines_files_that_now_fail(ctx):
+    (s,) = d.next_runs(ctx, T0, max_runs=1)
+    good, bad, *_ = d.read_runs(ctx.log)[s["run_id"]].units
+    _write_label(ctx, good)
+    _write_label(ctx, bad, "now bad")
+    assert set(d.reverify(ctx)) == {bad}
+    states = d.unit_states(ctx.paths, ctx.tier, ctx.entries(), d.read_runs(ctx.log), T0)
+    assert states[good].status == "done" and states[bad].label_failures == 1

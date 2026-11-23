@@ -58,7 +58,11 @@ def make_verify(
             return errs
         masker = tier_masker(paths.root, tier)  # loaded per call: built after the tier
         ctx = unit_context(units[entry["unit_id"]])
-        return verify_unit(con, tier.kind, label, ctx, tier.brief, schema, entry, masker)
+        errs = verify_unit(con, tier.kind, label, ctx, tier.brief, schema, entry, masker)
+        if tier.model and isinstance(label, dict) and label.get("model") != tier.model:
+            errs.append(f"model {label.get('model')!r} should be {tier.model!r} (the batch "
+                        "file's top-level model, not a unit's)")  # fmt: skip
+        return errs
 
     return verify
 

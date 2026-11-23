@@ -325,6 +325,19 @@ def next_runs(ctx: Context, now: datetime, max_runs: int | None = None) -> list[
     return started
 
 
+def reverify(ctx: Context) -> dict[str, list[str]]:
+    """Re-run the verifier on every finished unit file of the tier (e.g. after a verifier
+    rule was added) and quarantine failures, which then count as label failures."""
+    failed = {}
+    for e in ctx.entries():
+        path = ctx.paths.label_dir(ctx.tier.brief, ctx.tier.name) / f"{e['unit_id']}.json"
+        if path.exists() and (errors := ctx.verify(e, path)):
+            quarantine_file(ctx.paths, ctx.tier.brief, ctx.tier.name, path,
+                            Result(e["unit_id"], errors))  # fmt: skip
+            failed[e["unit_id"]] = errors
+    return failed
+
+
 def finish(ctx: Context, run_id: str, outcome: str, now: datetime, note: str = "") -> dict:
     runs = read_runs(ctx.log)
     if run_id not in runs:
