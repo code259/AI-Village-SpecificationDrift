@@ -3,11 +3,14 @@ import dataclasses
 import json
 import logging
 import re
+import sys
 from datetime import date, timedelta
 from pathlib import Path
 
+from villagedrift import control
 from villagedrift.bundles import BundleLimits, session_bundle, trajectory_bundle
 from villagedrift.census import commands as census_commands
+from villagedrift.census import pipeline as census_pipeline
 from villagedrift.clock import day_start_utc
 from villagedrift.db import connect, register_views
 from villagedrift.derive import DERIVED_TABLES, derive
@@ -38,7 +41,19 @@ def _views(args: argparse.Namespace):
     derived = args.root / "data" / "derived" / args.village
     con = connect(derived)
     register_views(con, derived)
+    spec = control.load_active(args.root)
+    if spec is not None:
+        control.apply_views(con, spec.masker())
     return con
+
+
+def _emit(args: argparse.Namespace, text: str) -> None:
+    """Print a tool's output; in control mode, masked and logged (`villagedrift.control`)."""
+    spec = control.load_active(args.root)
+    if spec is not None:
+        text = spec.masker()(text)
+        control.log_output(args.root, spec, sys.argv[1:], text)
+    print(text)
 
 
 def _print_bundle(args: argparse.Namespace) -> None:
@@ -51,7 +66,7 @@ def _print_bundle(args: argparse.Namespace) -> None:
         start = day_start_utc(args.day)
         end = day_start_utc(args.day + timedelta(days=args.days))
         bundle = trajectory_bundle(con, args.agent, start, end, limits)
-    print(bundle.render())
+    _emit(args, bundle.render())
 
 
 def _query(args: argparse.Namespace) -> None:
@@ -59,6 +74,7 @@ def _query(args: argparse.Namespace) -> None:
         raise SystemExit("query: only a single read-only SELECT/WITH/DESCRIBE statement")
     cur = _views(args).execute(args.sql)
     cols = [d[0] for d in cur.description]
+    lines = []
     for row in cur.fetchmany(args.limit):
         out = {}
         for c, v in zip(cols, row, strict=True):
@@ -66,16 +82,29 @@ def _query(args: argparse.Namespace) -> None:
             if isinstance(v, str) and args.max_chars and len(v) > args.max_chars:
                 v = v[: args.max_chars] + f"…[+{len(v) - args.max_chars} chars]"
             out[c] = v
-        print(json.dumps(out, ensure_ascii=False))
+        lines.append(json.dumps(out, ensure_ascii=False))
+    _emit(args, "\n".join(lines))
 
 
 def _record(args: argparse.Namespace) -> None:
     rec = fetch_record(_views(args), args.table, args.id)
     if rec is None:
         raise SystemExit(f"no record {args.table}:{args.id}")
-    print(f"[{rec.table}:{rec.record_id}] owner={rec.owner} at={rec.at}")
-    for name, value in rec.fields.items():
-        print(f"\n--- {name} ---\n{value}")
+    parts = [f"[{rec.table}:{rec.record_id}] owner={rec.owner} at={rec.at}"]
+    parts += [f"\n--- {name} ---\n{value}" for name, value in rec.fields.items()]
+    _emit(args, "\n".join(parts))
+
+
+def _check(args: argparse.Namespace) -> None:
+    """`eval check` for every tier kind (label, confirm, exclusion), run by subagents."""
+    errors = census_pipeline.check_file(args.root.resolve(), args.file, args.brief)
+    if not errors:
+        print(f"OK {args.file.stem}")
+        return
+    print(f"FAIL {args.file.stem}")
+    for e in errors:
+        print(f"  - {e}")
+    raise SystemExit(1)
 
 
 def _village_args(p: argparse.ArgumentParser, village_required: bool = True) -> None:
@@ -133,6 +162,8 @@ def main() -> None:
         _query(args)
     elif args.cmd == "record":
         _record(args)
+    elif args.cmd == "eval" and args.step == "check":
+        _check(args)
     elif args.cmd == "eval":
         eval_commands.run(args)
     elif args.cmd == "screen":
