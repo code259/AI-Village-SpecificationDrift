@@ -133,7 +133,21 @@ def controller(runs: dict[str, Run], target: int, start: int = RAMP_START) -> Co
     return Controller(cap, paused_until)
 
 
-def tier_controller(tier: Tier, runs: dict[str, Run]) -> Controller:
+def resets_log(log: Path) -> Path:
+    return log.with_suffix(".resets.jsonl")
+
+
+def log_reset(log: Path, now: datetime, note: str) -> None:
+    """Record that the provider's usage limit was reset (by the account holder): limit
+    events before it no longer hold the cap down."""
+    _append(resets_log(log), {"reset_at": now.isoformat(timespec="seconds"), "note": note})
+
+
+def tier_controller(tier: Tier, runs: dict[str, Run], log: Path) -> Controller:
+    resets = read_jsonl(resets_log(log)) if resets_log(log).exists() else []
+    if resets:
+        last = max(_ts(r["reset_at"]) for r in resets)
+        runs = {k: r for k, r in runs.items() if r.ended_at is None or r.ended_at > last}
     return controller(runs, tier.concurrency, tier.ramp_start or RAMP_START)
 
 
@@ -281,13 +295,13 @@ def next_runs(ctx: Context, now: datetime, max_runs: int | None = None) -> list[
     by_uid = {e["unit_id"]: e for e in entries}
     runs = read_runs(ctx.log)
     close_timed_out(ctx.paths, ctx.tier, runs, now, ctx.verify, by_uid)
-    ctl = tier_controller(ctx.tier, runs)
+    ctl = tier_controller(ctx.tier, runs, ctx.log)
     if ctl.paused_until and now < ctl.paused_until:
         return []
     open_runs = sum(r.end is None for r in runs.values())
     states = unit_states(ctx.paths, ctx.tier, entries, runs, now)
     queued = [u for u, s in states.items() if s.status == "queued"]
-    queued.sort(key=lambda u: uniform(BATCH_SEED, ctx.tier.name, u))
+    queued.sort(key=lambda u: uniform(BATCH_SEED, ctx.tier.order_salt or ctx.tier.name, u))
     size = ctx.tier.batch_size
     n = min(ctl.cap - open_runs, math.ceil(len(queued) / size))
     if max_runs is not None:
@@ -392,7 +406,7 @@ def status(ctx: Context, now: datetime) -> dict:
         for out in r.end.get("unit_outcomes", {}).values()
     )  # fmt: skip
     per_unit = sum(minutes) / labelled if labelled else None
-    ctl = tier_controller(ctx.tier, runs)
+    ctl = tier_controller(ctx.tier, runs, ctx.log)
     remaining = counts["queued"] + counts["in_flight"] + counts["backoff"]
     eta_h = remaining * per_unit / ctl.cap / 60 if per_unit is not None else None
     reused = sum(1 for u in done if not (ctx.paths.label_dir(ctx.tier.brief, ctx.tier.name)

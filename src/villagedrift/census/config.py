@@ -57,6 +57,7 @@ class Tier:
     timeout_min: float = DEFAULT_TIMEOUT_MIN
     control: str | None = None  # name of a control spec (data/control/<name>.json)
     ramp_start: int | None = None  # runs in flight at the start (None: dispatch.RAMP_START)
+    order_salt: str | None = None  # batch order seed; arms sharing it label units in step
 
     @property
     def kind(self) -> str:
@@ -93,7 +94,7 @@ def load_pipeline(root: Path, exp: Path) -> Pipeline:
             brief=t["brief"], batch_size=t["batch_size"], units=t["units"],
             reuse=tuple(t.get("reuse", ())), concurrency=concurrency,
             timeout_min=t.get("timeout_min", DEFAULT_TIMEOUT_MIN), control=t.get("control"),
-            ramp_start=t.get("ramp_start"),
+            ramp_start=t.get("ramp_start"), order_salt=t.get("order_salt"),
         )  # fmt: skip
     return Pipeline(exp, cfg["dataset_revision"], tiers)
 

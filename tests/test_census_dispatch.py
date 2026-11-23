@@ -201,3 +201,13 @@ def test_reverify_quarantines_files_that_now_fail(ctx):
     assert set(d.reverify(ctx)) == {bad}
     states = d.unit_states(ctx.paths, ctx.tier, ctx.entries(), d.read_runs(ctx.log), T0)
     assert states[good].status == "done" and states[bad].label_failures == 1
+
+
+def test_limit_reset_lifts_the_pause_and_cap(ctx):
+    (s,) = d.next_runs(ctx, T0, max_runs=1)
+    d.finish(ctx, s["run_id"], "usage_limit", T0 + timedelta(minutes=1))
+    assert d.next_runs(ctx, T0 + timedelta(minutes=2)) == []
+    d.log_reset(ctx.log, T0 + timedelta(minutes=2), "account reset")
+    started = d.next_runs(ctx, T0 + timedelta(minutes=2, seconds=1))
+    assert len(started) == 2  # the other 7 units; the limited run's 5 are in unit backoff
+    assert d.status(ctx, T0 + timedelta(minutes=3))["concurrency_cap"] == d.RAMP_START

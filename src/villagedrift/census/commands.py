@@ -191,6 +191,12 @@ def calibrate_cmd(root: Path, exp: Path, part: str) -> None:
     print(f"wrote {exp}/results/{part}.json ({len(json.dumps(report))} chars)")
 
 
+def limit_reset_cmd(root: Path, exp: Path, tier: str, note: str) -> None:
+    ctx = pipeline.context(root, exp, tier)
+    dispatch.log_reset(ctx.log, dispatch.now_utc(), note)
+    print(f"{tier}: usage-limit state reset ({note})")
+
+
 def reverify_cmd(root: Path, exp: Path, tier: str) -> None:
     failed = dispatch.reverify(pipeline.context(root, exp, tier))
     for uid, errs in failed.items():
@@ -228,6 +234,9 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     ):
         steps.add_parser(name, help=helptext).add_argument("--tier", required=True)
     steps.add_parser("control-off", help="deactivate control mode")
+    lr = steps.add_parser("limit-reset", help="the provider's usage limit was reset")
+    lr.add_argument("--tier", required=True)
+    lr.add_argument("--note", default="")
     steps.add_parser("reverify", help="re-verify a tier's files; quarantine failures").add_argument(
         "--tier", required=True
     )
@@ -264,6 +273,7 @@ PIPELINE_STEPS = (
     "build-db",
     "calibrate",
     "reverify",
+    "limit-reset",
 )
 
 
@@ -311,5 +321,7 @@ def run_pipeline_step(root: Path, args: argparse.Namespace) -> None:
         build_db(root, exp)
     elif args.step == "calibrate":
         calibrate_cmd(root, exp, args.part)
+    elif args.step == "limit-reset":
+        limit_reset_cmd(root, exp, args.tier, args.note)
     elif args.step == "reverify":
         reverify_cmd(root, exp, args.tier)
