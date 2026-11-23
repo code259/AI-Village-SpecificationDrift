@@ -37,6 +37,11 @@ class ScreenConfig:
     questions: str  # question-set version (a file in screen/questions/)
     combine_rule: str = "max"
     combine_questions: tuple[str, ...] | None = None  # None = every question
+    # Uncertain band: units whose first-pass score falls between the thresholds for these
+    # two forwarding rates get max(first, second-pass score), the second pass being the
+    # mean of `second_pass_questions` (differently worded questions of the same set).
+    second_pass_questions: tuple[str, ...] | None = None
+    second_pass_band: tuple[float, float] | None = None
 
     @classmethod
     def load(cls, path: Path) -> ScreenConfig:
@@ -49,6 +54,8 @@ class ScreenConfig:
             questions=raw["questions"],
             combine_rule=raw.get("combine_rule", "max"),
             combine_questions=tuple(cq) if cq else None,
+            second_pass_questions=_tuple(raw.get("second_pass_questions")),
+            second_pass_band=_tuple(raw.get("second_pass_band")),
         )
 
     def question_set(self) -> QuestionSet:
@@ -63,6 +70,10 @@ class ScreenConfig:
         payload = {**dataclasses.asdict(self), "question_set": dataclasses.asdict(qs)}
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical.encode()).hexdigest()[:16]
+
+
+def _tuple(value: list | None) -> tuple | None:
+    return tuple(value) if value else None
 
 
 @dataclass(frozen=True)

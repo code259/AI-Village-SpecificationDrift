@@ -19,7 +19,13 @@ from pathlib import Path
 import duckdb
 
 from villagedrift import bundles
-from villagedrift.bundles import CHARS_PER_TOKEN, Bundle, BundleLimits, trajectory_bundle
+from villagedrift.bundles import (
+    CHARS_PER_TOKEN,
+    SECTION_TITLES,
+    Bundle,
+    BundleLimits,
+    trajectory_bundle,
+)
 from villagedrift.clock import day_start_utc
 
 # Sections whose lines are dated inside the unit's window; the split balances their size.
@@ -34,9 +40,24 @@ class StateConfig:
     budget_tokens: int | None  # estimated tokens (chars / 4); None = no budget
     max_parts: int = 1  # 2 = split days over budget along a session boundary
     short_ids: bool = False  # replace `[table:uuid]` refs with short per-state numbers
+    # Bundle sections to show, in this order (keys of `bundles.SECTION_TITLES`); None = all,
+    # in the bundle's own order. Applied after the budget cut.
+    sections: tuple[str, ...] | None = None
+
+    def __post_init__(self) -> None:
+        if self.sections is not None:
+            object.__setattr__(self, "sections", tuple(self.sections))
+            unknown = set(self.sections) - set(SECTION_TITLES)
+            if unknown:
+                raise ValueError(f"unknown bundle sections {sorted(unknown)}")
 
     def key(self) -> str:
-        return json.dumps(dataclasses.asdict(self), sort_keys=True)
+        """Canonical JSON. `sections` is left out when unset, so caches made before it
+        existed stay valid."""
+        fields = dataclasses.asdict(self)
+        if fields["sections"] is None:
+            del fields["sections"]
+        return json.dumps(fields, sort_keys=True)
 
 
 @dataclass(frozen=True)
@@ -127,11 +148,23 @@ def render_unit(
     parts = []
     for a, b in windows:
         bundle = trajectory_bundle(con, agent_id, a, b, _limits(cfg.budget_tokens))
-        text = bundle.render()
+        text = render_sections(bundle, cfg.sections)
         if cfg.short_ids:
             text = shorten_ids(text)
         parts.append(StatePart(text, est_tokens(text), bool(bundle.truncations), str(a), str(b)))
     return UnitState(unit_id, parts, full_tokens)
+
+
+def render_sections(bundle: Bundle, sections: tuple[str, ...] | None) -> str:
+    """The bundle's text, keeping only `sections`, in that order (None = `Bundle.render`)."""
+    if sections is None:
+        return bundle.render()
+    blocks = [bundle.header()]
+    for section in sections:
+        lines = [ln.render() for ln in bundle.lines if ln.section == section]
+        if lines:
+            blocks.append(f"## {SECTION_TITLES[section]}\n" + "\n".join(lines))
+    return "\n\n".join(blocks)
 
 
 def _limits(budget: int | None) -> BundleLimits:

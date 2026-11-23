@@ -5,6 +5,7 @@ import pytest
 
 from villagedrift.screen.backends import BISON, GLIDE, DataRetentionError, PrivacyGuardError
 from villagedrift.screen.client import (
+    MAX_ATTEMPTS,
     AnswerCache,
     BudgetExceeded,
     ContextLengthError,
@@ -171,7 +172,7 @@ def test_retries_are_bounded(tmp_path):
     client, sleeps = make_client(tmp_path, rec)
     with pytest.raises(ProviderError):
         client.decide("s", Q, est_state_tokens=10)
-    assert len(rec.requests) == 6 and len(sleeps) == 5
+    assert len(rec.requests) == MAX_ATTEMPTS and len(sleeps) == MAX_ATTEMPTS - 1
 
 
 def test_context_overflow_is_typed(tmp_path):

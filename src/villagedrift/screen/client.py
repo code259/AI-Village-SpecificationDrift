@@ -26,7 +26,7 @@ import jsonschema
 from villagedrift.screen.backends import Backend, DataRetentionError
 
 RETRY_STATUSES = frozenset({425, 429, 503})
-MAX_ATTEMPTS = 6
+MAX_ATTEMPTS = 8  # with backoff capped at 60 s, about 3.5 min of retrying
 DEFAULT_WAIT_S = {425: 30.0}  # the docs' wait for a warming model without Retry-After
 BACKOFF_BASE_S = 2.0
 BACKOFF_MAX_S = 60.0

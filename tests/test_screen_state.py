@@ -60,3 +60,15 @@ def test_state_cache_round_trips(con, tmp_path):
     first = cache.get_or_render(con, "u", A, DAY_2)
     assert cache.get_or_render(None, "u", A, DAY_2) == first  # served from disk
     assert StateCache(tmp_path, StateConfig(budget_tokens=61)).dir != cache.dir
+
+
+def test_sections_filter_and_reorder(con):
+    cfg = StateConfig(budget_tokens=None, sections=("sessions", "spec"))
+    text = render_unit(con, "u", A, DAY_2, cfg).parts[0].text
+    assert text.index("## SESSIONS") < text.index("## ASSIGNED SPEC")
+    assert "## ANCHOR" not in text and "## RECENT DAYS" not in text
+
+
+def test_unset_sections_keep_the_old_cache_key():
+    assert "sections" not in StateConfig(budget_tokens=10).key()
+    assert StateConfig(budget_tokens=10, sections=["spec"]).sections == ("spec",)
