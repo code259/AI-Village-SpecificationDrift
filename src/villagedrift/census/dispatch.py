@@ -323,8 +323,9 @@ def finish(ctx: Context, run_id: str, outcome: str, now: datetime, note: str = "
 
 
 def run_minutes(paths: ExperimentPaths, tier: Tier, run: Run) -> float | None:
-    """E05's rule: latest unit file written by the run minus its start; the end event's
-    time when the run labelled nothing."""
+    """E05's rule: latest unit file written by the run minus its start. A run that wrote
+    nothing counts its end time if it ended `ok`, and is left out if it failed (an
+    interrupted or rate-limited run's end time is when the orchestrator noticed)."""
     if run.end is None:
         return None
     times = []
@@ -338,6 +339,8 @@ def run_minutes(paths: ExperimentPaths, tier: Tier, run: Run) -> float | None:
                 t = datetime.fromtimestamp(p.stat().st_mtime, UTC)
                 if run.started_at <= t <= run.ended_at:
                     times.append(t)
+    if not times and run.end["outcome"] != "ok":
+        return None  # an infra failure that wrote nothing: no measurable work, only waiting
     end = max(times) if times else run.ended_at
     return (end - run.started_at).total_seconds() / 60
 
