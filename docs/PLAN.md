@@ -2,14 +2,14 @@
 
 **Authoritative plan for the project.** Agents in any thread work from this file plus `CLAUDE.md` (standards) and `docs/derived_schema.md` (the data contract). If you need to change the plan, edit this file in a commit that says why. Don't let it drift silently. Background on how this plan was reached: `docs/ideation/conversation-log.md`.
 
-Deadline: **2026-12-03** (1-page human-written report + zip of the analysis). Last updated: 2026-11-22.
+Deadline: **2026-12-03** (1-page human-written report + zip of the analysis). Last updated: 2026-11-23.
 
 ## Phase 1 path (status)
 
 ```
 data layer                                   [DONE: raw ingest + spec_assignments, scaffold_events, sessions_enriched, memory_diffs, activity_days, bundles]
   → build eval set (sample → frontier labels → Nikhil approves a sample → dev/test split)   [DONE: experiments/E02-eval-set; 499 labelled agent-days, dev 250 / test 249, test sealed]
-  → hill-climb GLiDE (state format, question breakdown, wording, thresholds) on dev   [not started]
+  → hill-climb GLiDE (state format, question breakdown, wording, thresholds) on dev   [DONE: experiments/E03-screen-hillclimb; frozen screen-v1, OOF recall 0.78 at 60% forwarding]
   → small-scale pipeline: GLiDE screen → frontier confirm → "looks like but isn't" checks → quote verifier   [not started]
   → run controls (goal removed, goal swapped, same-goal model pairs, no-claim periods)   [not started]
   → broader-sample pilot: frozen pipeline on a fresh random sample; Astra reviews its outputs   [not started]
@@ -97,6 +97,15 @@ Then episodes are merged (same agent, same spec, same divergence, small gaps), a
 - $0.04 per 1M input tokens, output free. Assume each question re-bills the state: with about 4 questions, the full census at E01 bundle sizes is roughly $20–30, and a dev round about $1.
 - Vendor claims: Decision Index Full 73.4, ECE 1.9% on their own held-out set. Weaker on rare-fact and long multi-step reasoning. No long-context claims. We measure calibration and long-day recall ourselves.
 - It is a **recall-oriented screen**, not the final judge.
+- **Measured in E03 (dev):**
+  - **Frozen config `src/villagedrift/screen/frozen/screen-v1.json`:** GLiDE, 60k trajectory bundle, question set `s1` (one drift and one gaming noul), mean of the two, and a threshold set to forward 60% of units, plus 5% random negative forwarding.
+  - **Performance:** out-of-fold recall 0.78 [0.65, 0.88] and precision 0.57. Drift recall is 0.88, gaming recall 0.64.
+  - **Served version:** the response reports `model: glide_ro27` (not "GLiDE 1.2"), header `X-Fastino-Served-Model: fastino/GLiDE`. The canary was stable throughout.
+  - **GLiDE vs Bison 1:** they tie at the operating point (OOF recall 0.75 vs 0.75), but GLiDE ranks much better (PR-AUC 0.76 vs 0.57). GLiDE stays.
+  - **Context:** 60k vs 28k makes no measurable difference, including on days over 28k. 60k is kept; 28k is an acceptable cheaper fallback.
+  - **Calibration:** per-question ECE is about 0.12, not 1.9%. Use dev quantile thresholds, never raw probabilities.
+  - **Misses:** these are mostly gaming whose evidence is not in a trajectory bundle (turns and tool outputs, operator rules posted on earlier days, the agent's earlier tally). The confirm tier only sees what the screen forwards, so the 5% random negative forward is how misses get measured.
+  - **Cost:** about $0.19 for an `s1` pass over 250 units, so the full census costs a few dollars, not $20–30.
 
 ## 7. Tuning, baselines, controls
 
@@ -143,5 +152,5 @@ Then episodes are merged (same agent, same spec, same divergence, small gaps), a
 - **Code:** in `src/villagedrift/` with tests. Small commits on a branch for the stage, merged to `main` by PR once CI is green (workflow in `CLAUDE.md`).
 
 ## Open items
-- Fastino API key (and an OpenRouter key, ZDR-only routing, for the Bison 1 ablation) (asked for via `request_secret`, never committed) and a spending cap.
+- Fastino and OpenRouter keys: supplied via `request_secret` (files, never committed). The client enforces spend caps (GLiDE $9.50, Bison $20 total) through `data/derived/screen/ledger.jsonl`.
 - The frontier tiers run as T3 subagents (Astra as in E02; Claude for the confirm tier), not through API keys.

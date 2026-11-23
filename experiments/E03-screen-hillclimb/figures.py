@@ -1,6 +1,6 @@
 """E03 figures from results/: ablation, hill-climb curve, reliability diagrams.
 
-uv run --group figs python experiments/E03-screen-hillclimb/figures.py --final <round>
+uv run --group figs python experiments/E03-screen-hillclimb/figures.py
 """
 
 import argparse
@@ -46,7 +46,7 @@ def ablation(r1: dict) -> None:
     ax.bar(x, est, width=0.55, color=SERIES[0])
     ax.errorbar(x, est, yerr=err, fmt="none", ecolor=INK, capsize=3, linewidth=1)
     ax.axhline(0.60, color=MUTED, linestyle="--", linewidth=1)
-    ax.text(len(names) - 0.5, 0.61, "random at 0.60", color=MUTED, ha="right", fontsize=8)
+    ax.text(-0.45, 0.62, "random at 0.60", color=MUTED, ha="left", fontsize=8)
     ax.set_xticks(list(x), names, rotation=15, fontsize=8)
     ax.set_ylim(0, 1)
     style(ax, "Round 1: out-of-fold recall at forwarding rate 0.60 (95% CI)", "weighted recall")
@@ -104,12 +104,12 @@ def reliability(rep: dict, name: str) -> None:
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--final", type=int, required=True, help="round whose incumbent is final")
+    p.add_argument("--final", default="final", help="results file holding the final config")
     args = p.parse_args()
     FIGS.mkdir(exist_ok=True)
     ablation(json.loads((RESULTS / "round-1.json").read_text()))
     hillclimb()
-    final = json.loads((RESULTS / f"round-{args.final}.json").read_text())
+    final = json.loads((RESULTS / f"{args.final}.json").read_text())
     name = final["kept"] or final["incumbent"]
     reliability(final["reports"][name], name)
 

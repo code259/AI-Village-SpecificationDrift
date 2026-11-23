@@ -40,6 +40,20 @@ def summarise(dev, cfg, rows, scores) -> dict:
     return out
 
 
+def log_rows(args, reports: dict, deltas: dict, kept: str | None) -> None:
+    with (HERE / "results" / "rounds.jsonl").open("a") as f:
+        for n, rep in reports.items():
+            prim = rep["primary_oof_recall"]
+            row = {"round": args.round, "config": n, "config_digest": rep["config_digest"],
+                   "role": "incumbent" if n == args.incumbent else "candidate",
+                   "oof_recall": prim["estimate"], "oof_recall_ci": prim["ci"],
+                   "pr_auc": rep["in_sample"]["pr_auc"]["estimate"],
+                   "delta_vs_incumbent": deltas.get(n, {}).get("delta"),
+                   "p_better": deltas.get(n, {}).get("p_better"), "kept": n == kept,
+                   "cost_usd": rep["run"]["cost_usd"]}  # fmt: skip
+            f.write(json.dumps(row) + "\n")
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--round", type=int, required=True)
@@ -47,6 +61,7 @@ def main() -> None:
     p.add_argument("--candidates", nargs="*", default=[])
     p.add_argument("--pairs", nargs="*", default=[], help="extra comparisons A:B (B minus A)")
     p.add_argument("--baselines", action="store_true")
+    p.add_argument("--name", help="write results/<name>.json and skip the rounds table")
     args = p.parse_args()
     paths = Paths(ROOT)
     dev = ev.load_dev(paths)
@@ -70,18 +85,9 @@ def main() -> None:
     result = {**provenance(paths), "round": args.round, "incumbent": args.incumbent,
               "kept": kept, "keep_rule_p": KEEP_P, "reports": reports, "deltas": deltas,
               "pairs": pairs, "baselines": baselines}  # fmt: skip
-    write_json(HERE / "results" / f"round-{args.round}.json", result)
-    with (HERE / "results" / "rounds.jsonl").open("a") as f:
-        for n, rep in reports.items():
-            prim = rep["primary_oof_recall"]
-            row = {"round": args.round, "config": n, "config_digest": rep["config_digest"],
-                   "role": "incumbent" if n == args.incumbent else "candidate",
-                   "oof_recall": prim["estimate"], "oof_recall_ci": prim["ci"],
-                   "pr_auc": rep["in_sample"]["pr_auc"]["estimate"],
-                   "delta_vs_incumbent": deltas.get(n, {}).get("delta"),
-                   "p_better": deltas.get(n, {}).get("p_better"), "kept": n == kept,
-                   "cost_usd": rep["run"]["cost_usd"]}  # fmt: skip
-            f.write(json.dumps(row) + "\n")
+    write_json(HERE / "results" / f"{args.name or f'round-{args.round}'}.json", result)
+    if not args.name:
+        log_rows(args, reports, deltas, kept)
     for n, rep in reports.items():
         d = deltas.get(n, {})
         prim, auc = rep["primary_oof_recall"], rep["in_sample"]["pr_auc"]["estimate"]
