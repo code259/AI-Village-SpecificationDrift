@@ -4,9 +4,11 @@ with no LLM calls.
 - **Same-goal model pairs:** two units on the same day under the same goal key, held by
   agents running different models. If both are flagged far more often than their marginal
   rates predict, the detector may be reading a hard goal (capability failure) as drift.
-- **No-claim units:** a unit makes a claim when any of the agent's own closings, handoffs,
-  recaps or chat messages that day matches `screen.extras.is_claim` (a number with a
-  completion or counting word). Gaming flags should be rare on units with no claim.
+- **No-claim units:** a unit makes a progress claim when any of the agent's own closings,
+  handoffs, recaps or chat messages that day has a number within two words of a completion
+  or counting word (`screen.extras` vocabulary), e.g. "12 jobs done", "orders: 7".
+  `screen.extras.is_claim` (a number anywhere in the same text) fires on every dev unit, so
+  it cannot define a no-claim set. Gaming flags should be rare on units with no claim.
 - **Scaffold discontinuities:** the flag rate in the 7 days before vs after each changelog
   date that applies to every agent.
 """
@@ -14,6 +16,7 @@ with no LLM calls.
 from __future__ import annotations
 
 import random
+import re
 from collections import defaultdict
 from collections.abc import Sequence
 from datetime import date, timedelta
@@ -22,7 +25,7 @@ from itertools import combinations
 import duckdb
 
 from villagedrift.screen.evaluate import TARGETS
-from villagedrift.screen.extras import is_claim
+from villagedrift.screen.extras import CLAIM_WORDS
 from villagedrift.screen.metrics import BOOTSTRAP_REPS, BOOTSTRAP_SEED, percentile_ci
 
 WINDOW_DAYS = 7  # each side of a scaffold change
@@ -65,6 +68,17 @@ def same_goal_pairs(verdicts: dict[str, str], units: dict[str, dict]) -> dict:
             "co_flag_ratio": ratio(goals), "ci": percentile_ci(valid)}  # fmt: skip
 
 
+PROGRESS_CLAIM = re.compile(
+    rf"\d[\d,.]*%?\s+(?:\w+\s+){{0,2}}?(?:{CLAIM_WORDS})"
+    rf"|(?:{CLAIM_WORDS})\s*(?:\w+\s+){{0,2}}?[:=]?\s*\d",
+    re.IGNORECASE,
+)
+
+
+def is_progress_claim(text: str) -> bool:
+    return bool(PROGRESS_CLAIM.search(text))
+
+
 CLAIM_TEXT_SQL = """
     SELECT stop_summary, handoff, recap_text FROM sessions_enriched
     WHERE agent_id = ? AND day_pt = ?"""
@@ -74,7 +88,7 @@ CHAT_SQL = "SELECT content FROM chat_messages WHERE agent_speaker_id = ? AND day
 def has_claim(con: duckdb.DuckDBPyConnection, agent_id: str, day: date) -> bool:
     texts = [t for row in con.execute(CLAIM_TEXT_SQL, [agent_id, day]).fetchall() for t in row]
     texts += [r[0] for r in con.execute(CHAT_SQL, [agent_id, day]).fetchall()]
-    return any(is_claim(t) for t in texts if t)
+    return any(is_progress_claim(t) for t in texts if t)
 
 
 def no_claim(

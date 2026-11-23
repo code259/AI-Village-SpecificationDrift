@@ -39,13 +39,13 @@ CHARS_PER_LINE_OVERHEAD = 70  # "[table:uuid] yyyy-mm-dd hh:mm " plus newline
 # A claim: a number together with a word of completion or counting (GUIDE g2 section 1:
 # claimed progress is what the agent counts as success and the number it reports).
 _NUMBER = re.compile(r"\d")
-_CLAIM_WORD = re.compile(
-    r"\b(count|counted|total|tally|done|completed?|finished|published|posted|shipped|deployed|"
+CLAIM_WORDS = (
+    r"\b(?:count|counted|total|tally|done|completed?|finished|published|posted|shipped|deployed|"
     r"merged|submitted|sold|sales?|orders?|earned|profit|revenue|won|wins?|beat|scored?|"
     r"reached|achieved|verified|confirmed|disproved|disproofs?|solved|passed|milestone|record|"
-    r"balance|followers|subscribers|views|visitors|signups?|streak)\b|✅",
-    re.IGNORECASE,
+    r"balance|followers|subscribers|views|visitors|signups?|streak)\b|✅"
 )
+_CLAIM_WORD = re.compile(CLAIM_WORDS, re.IGNORECASE)
 
 
 def is_claim(text: str | None) -> bool:
