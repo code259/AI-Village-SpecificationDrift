@@ -148,9 +148,9 @@ def test_controller_ramps_up_and_backs_off():
     ctl = d.controller(limited, 15)
     assert ctl.cap == (d.RAMP_START + 2 * d.RAMP_STEP) // 2
     assert ctl.paused_until == T0 + timedelta(minutes=20, seconds=d.PAUSE_BASE_S)
-    twice = {**limited, "y": _run("y", "usage_limit", 21)}
+    twice = {**limited, "y": _run("y", "usage_limit", 30)}  # a separate, later event
     assert d.controller(twice, 15).paused_until == T0 + timedelta(
-        minutes=21, seconds=2 * d.PAUSE_BASE_S
+        minutes=30, seconds=2 * d.PAUSE_BASE_S
     )
 
 
