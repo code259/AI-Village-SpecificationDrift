@@ -37,7 +37,7 @@ from villagedrift.evalset.labelling import (
     MAX_ATTEMPTS,
     UNIT_FIELDS,
     failed_attempts,
-    quarantine,
+    quarantine_file,
     read_jsonl,
 )
 from villagedrift.evalset.sampling import uniform
@@ -184,7 +184,7 @@ def finish_run(
             continue
         errors = verify(entries[uid], path)
         if errors:
-            quarantine(paths, tier.brief, tier.name, path, Result(uid, errors))
+            quarantine_file(paths, tier.brief, tier.name, path, Result(uid, errors))
             unit_outcomes[uid] = "label_failed"
         else:
             unit_outcomes[uid] = "labelled"

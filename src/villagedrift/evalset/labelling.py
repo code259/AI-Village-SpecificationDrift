@@ -99,7 +99,7 @@ def verify_pass(
         result = verify_file(con, path, context(units[uid]), brief, paths.schema)
         results.append(result)
         if quarantine and not result.ok:
-            quarantine(paths, brief, pass_name, path, result)
+            quarantine_file(paths, brief, pass_name, path, result)
     report = paths.verify_report(brief, pass_name)
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text("".join(
@@ -108,7 +108,7 @@ def verify_pass(
     return results
 
 
-def quarantine(paths: Paths, brief: str, pass_name: str, path: Path, result: Result) -> None:
+def quarantine_file(paths: Paths, brief: str, pass_name: str, path: Path, result: Result) -> None:
     attempt = len(failed_attempts(paths, brief, pass_name, result.unit_id)) + 1
     failed = paths.label_dir(brief, pass_name) / "failed"
     failed.mkdir(parents=True, exist_ok=True)
