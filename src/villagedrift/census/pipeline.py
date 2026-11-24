@@ -3,7 +3,6 @@ the exclusion triggers and (for control tiers) the control masker bound to the r
 
 from __future__ import annotations
 
-import json
 from datetime import date
 from functools import cache
 from pathlib import Path
@@ -21,7 +20,7 @@ from villagedrift.census.config import (
 )
 from villagedrift.census.dispatch import Context
 from villagedrift.census.runs import ExperimentPaths
-from villagedrift.census.units import frame_units, tier_entries
+from villagedrift.census.units import frame_units, read_label, tier_entries
 from villagedrift.census.verify import verify_unit
 from villagedrift.db import connect, register_views
 from villagedrift.evalset.verify import Masker, UnitContext, load_json
@@ -87,12 +86,12 @@ def context(root: Path, exp: Path, tier_name: str) -> Context:
 
 
 def candidate(ctx: Context, uid: str) -> exclusions.Candidate:
-    """An exclusion tier's unit as a confirmed candidate (its source tier's confirm file)."""
-    src = ctx.pipeline.tier(ctx.tier.units["confirmed"]["source"])
-    path = ctx.paths.label_dir(src.brief, src.name) / f"{uid}.json"
+    """An exclusion tier's unit as a flagged candidate (the positive label of its source tier)."""
+    entry = next(e for e in ctx.entries() if e["unit_id"] == uid)
+    label = read_label(ctx.paths, ctx.pipeline.tier(entry["source"]), uid)
+    assert label is not None
     u = ctx.units[uid]
-    return exclusions.Candidate(uid, u["agent_id"], date.fromisoformat(u["day"]),
-                                json.loads(path.read_text()))  # fmt: skip
+    return exclusions.Candidate(uid, u["agent_id"], date.fromisoformat(u["day"]), label)
 
 
 def pack(ctx: Context, uid: str) -> str:

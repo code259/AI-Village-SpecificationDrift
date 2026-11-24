@@ -1,9 +1,10 @@
 """Exclusion checks (PLAN §2): written triggers, minimal evidence packs, and the final
 per-kind decision.
 
-Each check runs only when its trigger fires on the confirmed candidate. Triggers are code:
-they read the confirm file and the derived tables, never an LLM. The pack is what the check's
-subagent reads first: the assigned spec, the confirmed findings with their evidence, and one
+Each check runs only when its trigger fires on the flagged candidate. Triggers are code:
+they read the candidate's positive label file and the derived tables, never an LLM. The pack
+is what the check's subagent reads first: the assigned spec, the flagged findings with their
+evidence, and one
 section per triggered check holding the records its trigger found.
 """
 

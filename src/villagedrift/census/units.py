@@ -1,6 +1,6 @@
 """Units a tier works on: the frame, dev, samples, and sets derived from earlier tiers.
 
-A derived set (re-check, confirm candidates, confirmed positives) is materialised once to
+A derived set (re-check, confirm candidates, flagged positives) is materialised once to
 `<experiment>/candidates/<tier>.json`, after its upstream tiers are complete, and read from
 there afterwards, so a tier's unit set never shifts under a running census.
 """
@@ -99,7 +99,7 @@ def hypothesis(tier: str, label: dict) -> dict:
     }
 
 
-Triggers = Callable[[str, dict], list[dict]]  # (unit_id, confirm label) -> triggered checks
+Triggers = Callable[[str, dict], list[dict]]  # (unit_id, positive label) -> triggered checks
 
 
 def derive_units(
@@ -137,20 +137,22 @@ def derive_units(
                 out.append({"unit_id": uid, "hypothesis": hypothesis(neg["of"], label),
                             "sampled_negative": True})  # fmt: skip
         return sorted(out, key=lambda e: e["unit_id"])
-    if "confirmed" in spec:
-        src = pipeline.tier(spec["confirmed"]["source"])
+    if "flagged" in spec:
         if triggers is None:
-            raise ValueError("confirmed units need the exclusion triggers")
+            raise ValueError("flagged units need the exclusion triggers")
+        source: dict[str, str] = {}  # unit -> the tier whose positive label it carries
+        for name in spec["flagged"]["positives_of"]:
+            src = pipeline.tier(name)
+            for uid in tier_unit_ids(paths, pipeline, src):
+                if is_positive(read_label(paths, src, uid)):
+                    source[uid] = name  # later tiers take precedence
         out = []
-        for entry in tier_entries(paths, pipeline, src):
-            if entry.get("sampled_negative"):
-                continue
-            label = read_label(paths, src, entry["unit_id"])
-            if is_positive(label):
-                assert label is not None
-                kinds = [f["kind"] for f in label["findings"]]
-                checks = triggers(entry["unit_id"], label)
-                out.append({"unit_id": entry["unit_id"], "kinds": kinds, "checks": checks})
+        for uid, name in sorted(source.items()):
+            label = read_label(paths, pipeline.tier(name), uid)
+            assert label is not None
+            kinds = [f["kind"] for f in label["findings"]]
+            out.append({"unit_id": uid, "source": name, "kinds": kinds,
+                        "checks": triggers(uid, label)})  # fmt: skip
         return out
     raise ValueError(f"{tier.name}: unknown unit source {spec}")
 
@@ -191,6 +193,6 @@ def upstream_tiers(tier: Tier) -> list[str]:
     if "candidates" in spec:
         c = spec["candidates"]
         return [*c["positives_of"], *([c["negatives"]["of"]] if c.get("negatives") else [])]
-    if "confirmed" in spec:
-        return [spec["confirmed"]["source"]]
+    if "flagged" in spec:
+        return list(spec["flagged"]["positives_of"])
     return []

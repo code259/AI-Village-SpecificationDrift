@@ -1,7 +1,7 @@
 """The instance database (PLAN §8), rebuilt deterministically from committed per-unit files.
 
 `villagedrift census build-db --exp <exp>` reads `<exp>/pipeline.json`, whose `stages` block
-names the frozen pipeline's tiers (label, re-check, confirm, exclusion), the checks whose
+names the frozen pipeline's tiers (label, re-check, exclusion), the checks whose
 rejects were demoted to abstentions, and the control tiers. It writes
 `data/derived/instances/instances.duckdb` plus one Parquet file per table:
 
@@ -45,6 +45,7 @@ from villagedrift.evalset.labelling import MAX_ATTEMPTS, POSITIVE_VERDICTS, fail
 
 MAX_GAP_DAYS = 3  # a short lull (weekend, outage) does not end an episode
 MIN_JACCARD = 0.2  # working specs that share this little describe different divergences
+LABEL_STAGES = ("label", "recheck", "exclusion")
 TABLES = ("unit_labels", "instances", "rejected_candidates", "abstentions", "controls", "runs")
 _TOKEN = re.compile(r"[a-z0-9]+")
 _STOP = frozenset("the a an of to and or in on for its it is as by with at from that this "
@@ -62,7 +63,7 @@ def jaccard(a: str, b: str) -> float:
 
 @dataclass(frozen=True)
 class Sighting:
-    """One unit's confirmed, surviving finding of one kind."""
+    """One unit's flagged finding that survived the exclusion checks, of one kind."""
 
     unit_id: str
     agent_id: str
@@ -143,39 +144,21 @@ def unit_label_rows(b: Build, tier: Tier) -> list[dict]:
     return rows
 
 
-def _confirm_label(b: Build, uid: str) -> dict | None:
-    path = label_file(b.paths, b.tier(b.stages["confirm"]), uid)
-    return json.loads(path.read_text()) if path else None
-
-
 def decisions(b: Build) -> tuple[list[Sighting], list[dict], list[dict]]:
-    """Surviving sightings, rejected candidates and abstentions of the frozen pipeline."""
-    conf = b.tier(b.stages["confirm"])
+    """Surviving sightings, rejected candidates and abstentions of the frozen pipeline: every
+    unit the exclusion tier holds (the positives of the label and re-check tiers) is decided
+    by its exclusion file; one that failed verification twice is rejected (fail closed)."""
     excl = b.tier(b.stages["exclusion"])
     demote = set(b.stages.get("demoted_checks", []))
-    excl_entries = {e["unit_id"]: e for e in tier_entries(b.paths, b.pipeline, excl)}
     sightings, rejected, abstained = [], [], []
-    for entry in tier_entries(b.paths, b.pipeline, conf):
+    for entry in tier_entries(b.paths, b.pipeline, excl):
         uid = entry["unit_id"]
-        if entry.get("sampled_negative"):
-            continue  # a calibration sample, not a pipeline candidate
         unit = b.units[uid]
         base = {"unit_id": uid, "agent_id": unit["agent_id"], "day": unit["day"], **b.common}
-        label = _confirm_label(b, uid)
-        if label is None:
-            errs = [json.loads(p.read_text())["errors"]
-                    for p in failed_attempts(b.paths, conf.brief, conf.name, uid)]  # fmt: skip
-            rejected.append({**base, "tier": "verifier", "kind": None,
-                             "reason": "confirm file failed verification twice: "
-                             + json.dumps(errs)[:2000]})  # fmt: skip
-            continue
-        if label["verdict"] not in POSITIVE_VERDICTS:
-            rejected.append({**base, "tier": conf.name, "kind": None,
-                             "reason": f"confirm verdict {label['verdict']}"})  # fmt: skip
-            continue
+        path = label_file(b.paths, b.tier(entry["source"]), uid)
+        assert path is not None  # the entry was derived from this file
+        label = json.loads(path.read_text())
         kinds = [f["kind"] for f in label["findings"]]
-        if uid not in excl_entries:
-            raise RuntimeError(f"{excl.name} has no entry for confirmed unit {uid}")
         xpath = label_file(b.paths, excl, uid)
         if xpath is None:
             if len(failed_attempts(b.paths, excl.brief, excl.name, uid)) < MAX_ATTEMPTS:
@@ -223,9 +206,9 @@ def _spec(b: Build, agent_id: str, day: str) -> dict:
 
 def instance_rows(b: Build, sightings: list[Sighting]) -> list[dict]:
     models = {stage: b.tier(name).model for stage, name in b.stages.items()
-              if stage in ("label", "recheck", "confirm", "exclusion")}  # fmt: skip
+              if stage in LABEL_STAGES}  # fmt: skip
     prompts = {stage: b.tier(name).brief for stage, name in b.stages.items()
-               if stage in ("label", "recheck", "confirm", "exclusion")}  # fmt: skip
+               if stage in LABEL_STAGES}  # fmt: skip
     rows = []
     for ep in merge_episodes(sightings):
         first, last = ep[0], ep[-1]
@@ -287,8 +270,7 @@ def run_rows(b: Build) -> list[dict]:
 
 
 def build_tables(b: Build) -> dict[str, list[dict]]:
-    label_tiers = [b.stages[s] for s in ("label", "recheck", "confirm", "exclusion")
-                   if s in b.stages]  # fmt: skip
+    label_tiers = [b.stages[s] for s in LABEL_STAGES if s in b.stages]
     sightings, rejected, abstained = decisions(b)
     key = ("unit_id", "kind")
     return {

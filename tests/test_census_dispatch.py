@@ -11,7 +11,7 @@ import pytest
 
 from villagedrift.census import dispatch as d
 from villagedrift.census.config import load_pipeline, pipeline_paths
-from villagedrift.census.units import frame_units
+from villagedrift.census.units import derive_units, frame_units
 from villagedrift.evalset.labelling import MAX_ATTEMPTS
 
 EXP = Path("experiments/EXX-test")
@@ -211,3 +211,39 @@ def test_limit_reset_lifts_the_pause_and_cap(ctx):
     started = d.next_runs(ctx, T0 + timedelta(minutes=2, seconds=1))
     assert len(started) == 2  # the other 7 units; the limited run's 5 are in unit backoff
     assert d.status(ctx, T0 + timedelta(minutes=3))["concurrency_cap"] == d.RAMP_START
+
+
+def test_flagged_units_take_positives_of_each_label_tier_later_tier_first(tmp_path):
+    root = _root(tmp_path, {"a": _tier(), "b": _tier(),
+                            "x": _tier(brief="x1", units={"flagged": {"positives_of": ["a", "b"]}})})  # fmt: skip
+    pl = load_pipeline(root, EXP)
+    paths = pipeline_paths(root, EXP)
+
+    def label(tier: str, uid: str, verdict: str, kinds: list[str]) -> None:
+        p = paths.label_dir("c1", tier) / f"{uid}.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"verdict": verdict, "findings": [{"kind": k} for k in kinds]}))
+
+    label("a", UNITS[0], "drift", ["drift"])
+    label("a", UNITS[1], "drift", ["drift"])
+    label("b", UNITS[1], "both", ["drift", "gaming"])
+    label("a", UNITS[2], "neither", [])
+    entries = derive_units(
+        paths, pl, pl.tier("x"), lambda uid, lab: [{"name": "n", "trigger": uid}]
+    )
+    assert [(e["unit_id"], e["source"], e["kinds"]) for e in entries] == [
+        (UNITS[0], "a", ["drift"]),
+        (UNITS[1], "b", ["drift", "gaming"]),
+    ]
+    assert entries[0]["checks"] == [{"name": "n", "trigger": UNITS[0]}]
+
+
+def test_abandoned_run_is_neither_a_label_failure_nor_a_limit(ctx):
+    (s,) = d.next_runs(ctx, T0, max_runs=1)
+    assert (
+        d.finish(ctx, s["run_id"], d.ABANDONED, T0 + timedelta(minutes=1))["outcome"] == "abandoned"
+    )
+    runs = d.read_runs(ctx.log)
+    assert d.controller(runs, 15).paused_until is None
+    states = d.unit_states(ctx.paths, ctx.tier, ctx.entries(), runs, T0 + timedelta(hours=1))
+    assert all(st.label_failures == 0 for st in states.values())

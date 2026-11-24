@@ -1,6 +1,6 @@
 """E06 metrics, frozen in `experiments/E06-pipeline-calibration/README.md`: the re-check (B),
-the Claude confirm arms (C), the exclusion checks (D), the end-to-end pipeline (H), and the
-30-way scale wave and E07 projection (I).
+the Claude confirm arms (C, exploratory: stopped by usage limits), the exclusion checks (D),
+the end-to-end pipeline (H), and the 30-way scale wave and E07 projection (I).
 
 Every stage is expressed as a verdict per dev unit (`drift | gaming | both | neither |
 cant_tell`) and scored against the E02 xhigh labels with E05's weighted metrics and cluster
@@ -21,7 +21,7 @@ from villagedrift.census import evaluate as e5
 from villagedrift.census.dispatch import Context
 from villagedrift.census.exclusions import CHECKS, final_kinds
 from villagedrift.census.pipeline import connection
-from villagedrift.census.units import read_label, tier_entries
+from villagedrift.census.units import hash_order, read_label, tier_entries
 from villagedrift.evalset.labelling import POSITIVE_VERDICTS, failed_attempts
 from villagedrift.evalset.store import provenance, write_json
 from villagedrift.screen import evaluate as ev
@@ -178,49 +178,70 @@ def confirm_stats(units: Sequence[ev.DevUnit], verdicts: Verdicts) -> Callable:
     return stat
 
 
-def confirm_report(ctx: Context, dev: Dev, arms: list[str]) -> dict:
-    cands, negs, hyp = candidate_split(ctx, arms[0])
+def _arm_on(ctx: Context, dev: Dev, arm: str, ids: set[str], cands: list[str],
+            negs: list[str], hyp: dict[str, str]) -> dict:  # fmt: skip
+    """One arm's metrics on the units in `ids` (all of which the arm labelled)."""
     by_id = {u.unit_id: u for u in dev.prob}
-    cand_units = [by_id[u] for u in cands if u in by_id]
-    run_units = [by_id[u] for u in cands + negs if u in by_id]
-    seed_ids = {u.unit_id for u in dev.seeds}
-    run_ids = set(cands) | set(negs)
-    out: dict = {"n_candidates": len(cands), "n_candidates_non_seed": len(cand_units),
-                 "n_sampled_negatives": len(negs), "arms": {}}  # fmt: skip
-    stats = {}
+    v = {u: x for u, x in tier_verdicts(ctx, arm).items() if u in ids}
+    cand_units = [by_id[u] for u in cands if u in ids and u in by_id]
+    run_units = [by_id[u] for u in cands + negs if u in ids and u in by_id]
+    neg_rows = [{"unit_id": u, "confirm": v[u], "xhigh": by_id[u].verdict}
+                for u in negs if u in ids and u in by_id]  # fmt: skip
+    return {
+        "n_candidates_non_seed": len(cand_units),
+        "n_sampled_negatives_non_seed": len(neg_rows),
+        "candidates": e5.with_ci(cand_units, confirm_stats(cand_units, v)),
+        "candidates_full": scored(cand_units, v),
+        "run_set_vs_xhigh": scored(run_units, v),
+        "vs_hypothesis": _hypothesis_agreement(run_units, v, hyp),
+        "sampled_negatives": {
+            "confirm_positive": sum(r["confirm"] in POSITIVE_VERDICTS for r in neg_rows),
+            "of_which_xhigh_positive": sum(
+                r["confirm"] in POSITIVE_VERDICTS and r["xhigh"] in POSITIVE_VERDICTS
+                for r in neg_rows
+            ),
+        },  # fmt: skip
+        "seeds": seed_counts([u for u in dev.seeds if u.unit_id in ids], v),
+    }
+
+
+def confirm_report(ctx: Context, dev: Dev, arms: list[str]) -> dict:
+    """Exploratory: the confirm arms were stopped part-way by Claude usage limits, so each is
+    scored on the units it finished, and both on the units both finished. The frozen arm
+    rule is not applied. Disagreements with xhigh on the shared units are listed in the
+    frozen reading order (sha256 of "e06-read:" + unit id)."""
+    cands, negs, hyp = candidate_split(ctx, arms[0])
+    done = {arm: set(tier_verdicts(ctx, arm)) for arm in arms}
+    both = set.intersection(*done.values())
+    by_id = {u.unit_id: u for u in dev.all}
+    out: dict = {"exploratory": True, "n_entries": len(cands) + len(negs),
+                 "n_candidates": len(cands), "n_sampled_negatives": len(negs),
+                 "finished": {a: len(d) for a, d in done.items()}, "finished_by_both": len(both),
+                 "own_set": {}, "shared_set": {}}  # fmt: skip
     for arm in arms:
-        v = complete([u for u in dev.all if u.unit_id in run_ids], tier_verdicts(ctx, arm))
-        stats[arm] = confirm_stats(cand_units, v)
-        neg_rows = [{"unit_id": u, "confirm": v.get(u), "xhigh": by_id[u].verdict}
-                    for u in negs if u in by_id]  # fmt: skip
-        out["arms"][arm] = {
-            "model": ctx.pipeline.tier(arm).model,
-            "effort": ctx.pipeline.tier(arm).effort,
-            "candidates": e5.with_ci(cand_units, stats[arm]),
-            "candidates_full": scored(cand_units, v),
-            "confirm_set_vs_xhigh": scored(run_units, v),
-            "vs_hypothesis": _hypothesis_agreement(run_units, v, hyp),
-            "sampled_negatives": {
-                "confirm_positive": sum(r["confirm"] in POSITIVE_VERDICTS for r in neg_rows),
-                "of_which_xhigh_positive": sum(
-                    r["confirm"] in POSITIVE_VERDICTS and r["xhigh"] in POSITIVE_VERDICTS
-                    for r in neg_rows),
-                "rows": neg_rows,
-            },
-            "seeds": seed_counts([u for u in dev.seeds if u.unit_id in cands], v),
-            "seed_candidates": sorted(seed_ids & set(cands)),
-            "agent_minutes_per_unit": minutes(ctx, arm),
-            "verifier": verifier_counts(ctx, arm),
-        }  # fmt: skip
+        t = ctx.pipeline.tier(arm)
+        out["own_set"][arm] = {"model": t.model, "effort": t.effort,
+                               **_arm_on(ctx, dev, arm, done[arm], cands, negs, hyp),
+                               "agent_minutes_per_unit": minutes(ctx, arm),
+                               "verifier": verifier_counts(ctx, arm)}  # fmt: skip
+        out["shared_set"][arm] = _arm_on(ctx, dev, arm, both, cands, negs, hyp)
+    verdicts = {arm: tier_verdicts(ctx, arm) for arm in arms}
+    rows = []
+    for uid in hash_order("e06-read", sorted(both)):
+        xhigh = by_id[uid].verdict
+        row = {"unit_id": uid, "xhigh": xhigh, "hypothesis": hyp[uid],
+               **{arm: verdicts[arm][uid] for arm in arms}}  # fmt: skip
+        if any((row[a] in POSITIVE_VERDICTS) != (xhigh in POSITIVE_VERDICTS) for a in arms):
+            rows.append(row)
+    out["shared_disagreements_with_xhigh"] = rows
     if len(arms) == 2:
-        opus, sonnet = arms
-        diff = e5.paired(cand_units, stats[opus], stats[sonnet], ["precision", "recall_loss"])
-        # Sonnet is "within noise or better" when the CI of (Opus - Sonnet) includes 0 or
-        # favours Sonnet: precision CI not wholly above 0, recall-loss CI not wholly below 0.
-        prec_ok = diff["precision"]["ci"] is not None and diff["precision"]["ci"][0] <= 0
-        loss_ok = diff["recall_loss"]["ci"] is not None and diff["recall_loss"]["ci"][1] >= 0
-        out["opus_minus_sonnet"] = diff
-        out["chosen_arm"] = sonnet if prec_ok and loss_ok else opus
+        shared = [u for u in dev.prob if u.unit_id in both and u.unit_id in cands]
+        a, b = arms
+        out["paired_difference_on_shared_candidates"] = {
+            "arms": [a, b],
+            **e5.paired(shared, confirm_stats(shared, verdicts[a]),
+                        confirm_stats(shared, verdicts[b]), ["precision", "recall_loss"]),
+        }  # fmt: skip
     return out
 
 
@@ -317,41 +338,39 @@ def exclusion_report(ctx: Context, dev: Dev, tier: str) -> dict:
 class Stages:
     sol: Verdicts
     recheck: Verdicts
-    confirm: Verdicts
-    exclusions: Verdicts
-    abstain_as_positive: Verdicts
+    exclusions: Verdicts  # exclusion decisions applied; unchecked candidates kept
+    verifier: Verdicts  # and candidates whose exclusion file failed twice dropped (final)
+    abstain_as_positive: Verdicts  # the final stage with abstentions counted positive
 
 
 def pipeline_stages(
     ctx: Context, dev: Dev, tiers: dict[str, str], keep_recheck: bool, demote: set[str]
 ) -> Stages:
-    """Each dev unit's verdict after each stage. Units the pipeline would not send to
-    confirm (e.g. the sampled negatives) are `neither` from the confirm stage on."""
-    units = dev.all
-    sol = complete(units, tier_verdicts(ctx, tiers["sol"]))
+    """Each dev unit's verdict after each stage. Label files that failed verification twice
+    are already `neither` at the Sol and re-check stages (fail closed)."""
+    sol = complete(dev.all, tier_verdicts(ctx, tiers["sol"]))
     rc = after_recheck(sol, tier_verdicts(ctx, tiers["recheck"])) if keep_recheck else sol
-    cands = {u for u, v in rc.items() if v in POSITIVE_VERDICTS}
-    conf_raw = tier_verdicts(ctx, tiers["confirm"])
-    confirm = {u: conf_raw.get(u, "neither") if u in cands else "neither" for u in rc}
     outcomes = exclusion_outcomes(ctx, tiers["exclusion"], demote)
-    excl, loose = {}, {}
-    for u, v in confirm.items():
-        if v not in POSITIVE_VERDICTS:
-            excl[u] = loose[u] = v
+    excl, final, loose = {}, {}, {}
+    for u, v in rc.items():
+        o = outcomes.get(u)
+        if v not in POSITIVE_VERDICTS or o is None:
+            excl[u] = final[u] = loose[u] = v
             continue
-        final = outcomes.get(u, {}).get("final", {})
-        excl[u] = verdict_of({k for k, s in final.items() if s == "instance"})
-        loose[u] = verdict_of({k for k, s in final.items() if s == "instance"
-                               or s.startswith("abstain")})  # fmt: skip
-    return Stages(sol, rc, confirm, excl, loose)
+        states = o["final"]
+        final[u] = verdict_of({k for k, st in states.items() if st == "instance"})
+        excl[u] = v if o["fail_closed"] else final[u]
+        loose[u] = verdict_of({k for k, st in states.items() if st == "instance"
+                               or st.startswith("abstain")})  # fmt: skip
+    return Stages(sol, rc, excl, final, loose)
 
 
 def end_to_end_report(
     ctx: Context, dev: Dev, tiers: dict[str, str], keep_recheck: bool, demote: set[str]
 ) -> dict:
     s = pipeline_stages(ctx, dev, tiers, keep_recheck, demote)
-    stages = {"sol": s.sol, "recheck": s.recheck, "confirm": s.confirm,
-              "exclusions_and_verifier": s.exclusions,
+    stages = {"sol": s.sol, "plus_recheck": s.recheck, "plus_exclusions": s.exclusions,
+              "plus_verifier": s.verifier,
               "abstentions_counted_positive": s.abstain_as_positive}  # fmt: skip
     return {
         "tiers": tiers,
@@ -359,7 +378,7 @@ def end_to_end_report(
         "demoted_checks": sorted(demote),
         "stages": {name: scored(dev.prob, v) for name, v in stages.items()},
         "seeds": {name: seed_counts(dev.seeds, v) for name, v in stages.items()},
-        "final_positive_units": sum(v in POSITIVE_VERDICTS for v in s.exclusions.values()),
+        "final_positive_units": sum(v in POSITIVE_VERDICTS for v in s.verifier.values()),
     }
 
 
@@ -416,9 +435,7 @@ def referral_rates(dev: Dev, stages: Stages, recheck_ids: set[str]) -> dict[str,
         return sum(w[u] for u in ids if u in w) / total
 
     cands = {u for u, v in stages.recheck.items() if v in POSITIVE_VERDICTS}
-    confirmed = {u for u, v in stages.confirm.items() if v in POSITIVE_VERDICTS}
-    return {"sol": 1.0, "recheck": share(recheck_ids), "confirm": share(cands),
-            "exclusion": share(confirmed)}  # fmt: skip
+    return {"sol": 1.0, "recheck": share(recheck_ids), "exclusion": share(cands)}
 
 
 # ---- driver ------------------------------------------------------------------------------
@@ -437,6 +454,11 @@ def frozen_choices(ctx: Context, stages: dict) -> tuple[bool, set[str]]:
     return keep, demote | set(stages.get("demoted_checks", []))
 
 
+def _pipeline_tiers(stages: dict) -> dict[str, str]:
+    return {"sol": stages["label"], "recheck": stages["recheck"],
+            "exclusion": stages["exclusion"]}  # fmt: skip
+
+
 def run_part(ctx: Context, part: str, stages: dict) -> dict:
     """Compute one part's report and write `<exp>/results/<part>.json`."""
     dev = load(ctx)
@@ -448,8 +470,7 @@ def run_part(ctx: Context, part: str, stages: dict) -> dict:
         report = exclusion_report(ctx, dev, stages["exclusion"])
     elif part == "e2e":
         keep, demote = frozen_choices(ctx, stages)
-        tiers = {"sol": stages["label"], "recheck": stages["recheck"],
-                 "confirm": stages["confirm"], "exclusion": stages["exclusion"]}  # fmt: skip
+        tiers = _pipeline_tiers(stages)
         report = end_to_end_report(ctx, dev, tiers, keep, demote)
     elif part == "scale":
         report = scale_report(ctx, stages["scale"], stages["label"])
@@ -464,13 +485,11 @@ def run_part(ctx: Context, part: str, stages: dict) -> dict:
         }
     elif part == "projection":
         keep, demote = frozen_choices(ctx, stages)
-        tiers = {"sol": stages["label"], "recheck": stages["recheck"],
-                 "confirm": stages["confirm"], "exclusion": stages["exclusion"]}  # fmt: skip
+        tiers = _pipeline_tiers(stages)
         s = pipeline_stages(ctx, dev, tiers, keep, demote)
         recheck_ids = set(tier_verdicts(ctx, stages["recheck"])) if keep else set()
         rates = referral_rates(dev, s, recheck_ids)
         per_unit = {"sol": E05_MINUTES_PER_UNIT, "recheck": minutes(ctx, stages["recheck"]),
-                    "confirm": minutes(ctx, stages["confirm"]),
                     "exclusion": minutes(ctx, stages["exclusion"])}  # fmt: skip
         if not keep:
             rates.pop("recheck")
