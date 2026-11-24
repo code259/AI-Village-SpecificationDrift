@@ -1,6 +1,6 @@
 # E07: Census run (frozen pipeline over all 6,000 agent-days, controls, pilot gate)
 
-Status: **draft, not frozen** (written in E06; E07 freezes sections 1–4 before its first run)   ·   Data rev: 57595f73   ·   Code: the E06 merge commit
+Status: **sections 1–4 frozen 2026-11-23** (drafted in E06; one change at freeze: the GLiDE cap)   ·   Data rev: 57595f73   ·   Code: main @ 0ed8c3c, then `feat/census-run`
 
 ## Question
 - Run on the full main-village frame, what instances of drift and gaming does the frozen E06 pipeline find? Do they pass the controls and the pilot gate that let us trust them?
@@ -43,9 +43,10 @@ Status: **draft, not frozen** (written in E06; E07 freezes sections 1–4 before
     - fail closed unless the retention header says not stored;
     - canary before, during and after;
     - every call in the spend ledger.
-  - **GLiDE cap:** the $9.50 cap has $4.11 left. At the E06 smoke cost (about $0.00125 per unit per control), both controls on all 6,000 units cost about $15, which does not fit.
-    - E07 runs both controls per unit, in sha256("e07-glide:" + unit_id) order, until the next unit would pass the cap: about 1,600 units.
-    - The cap is not raised unless Nikhil raises it. Real-spec states come from the screen cache where present; any missing are built inside the same cap and in the same unit order.
+  - **GLiDE cap:** raised by Nikhil at freeze from $9.50 to **$30 total** ($5.39 already spent, so $24.61 left). Both controls run on **all 6,000 units**.
+    - Per unit, in sha256("e07-glide:" + unit_id) order: the real-spec score (from the screen cache where present, otherwise built), then swapped, then removed.
+    - Cost: three passes over about 5,750 uncached units plus two over the 250 dev units. That is $13.50–22 at the E03 and E06 smoke per-unit costs, and it fits the cap.
+    - If the cap is reached anyway, the run stops at the unit where it was reached, and that coverage is reported.
 - **Resume procedure:**
   - Every tier is resumable from its unit files: rerun `census next --tier <t>`.
   - Runs left open by a crash close as `timeout` after the tier timeout, and their units return to the queue.
