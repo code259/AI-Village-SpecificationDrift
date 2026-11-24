@@ -46,7 +46,8 @@ from villagedrift.evalset.verify import Result
 
 LIMIT_OUTCOMES = frozenset({"rate_limit", "usage_limit"})
 INFRA_OUTCOMES = LIMIT_OUTCOMES | {"error", "timeout", "no_output"}
-OUTCOMES = INFRA_OUTCOMES | {"ok"}
+ABANDONED = "abandoned"  # the tier was stopped by decision; not a failure of the unit
+OUTCOMES = INFRA_OUTCOMES | {"ok", ABANDONED}
 RAMP_START = 5  # runs in flight at the start of a tier
 RAMP_STEP = 5  # added to the cap ...
 RAMP_EVERY = 5  # ... after this many consecutive `ok` ends
