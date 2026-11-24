@@ -1,6 +1,6 @@
 # E06: Pipeline calibration on dev (re-check, confirm, exclusions, verifier, controls, scale)
 
-Status: running   ·   Date frozen: 2026-11-22   ·   Data rev: 57595f73   ·   Code: 84191ea at freeze (branch feat/pipeline-calibration); each run records its own SHA
+Status: running (C stopped; see Deviations)   ·   Date frozen: 2026-11-22   ·   Data rev: 57595f73   ·   Code: 84191ea at freeze (branch feat/pipeline-calibration); each run records its own SHA
 
 ## Question
 - Is the agreed pipeline (Sol census → Astra re-check of Sol's least-confident negatives → Claude confirm → OpenAI exclusion checks → quote verifier) ready to run unattended on all 6,000 agent-days, and what are its end-to-end dev numbers against xhigh? These are the numbers the E07 pilot is judged against.
@@ -84,4 +84,32 @@ Status: running   ·   Date frozen: 2026-11-22   ·   Data rev: 57595f73   ·   
 - Pending.
 
 ## Deviations
-- None yet.
+- **C stopped; Claude confirm tier dropped from E07** (decision by Nikhil, 2026-11-23). Opus and Sonnet subagents running in parallel used up the Claude 5-hour usage limit within minutes, in three windows. The tier stopped at **66/144 (Opus)** and **57/144 (Sonnet, plus 1 fail-closed)** verified files; the remaining runs were closed with a new run outcome, `abandoned`. **The frozen C rule was not applied.** C is reported as exploratory analysis on the finished units (Results). No further Claude subagents run in this stage or in E07.
+- **Pipeline E07 will run:** Sol → Astra re-check → exclusion checks → quote verifier. Cross-family validation moves to after E07 (a human-approved sample and an optional capped Claude audit; see the E07 draft). It is no longer a census tier.
+- **D's input set changed:** exclusion checks run on the candidates (Sol positives ∪ re-check positives, 114 dev units) instead of the chosen confirm arm's positives. New unit source `flagged` in `census/units.py`; the candidate's own label file feeds the triggers and the pack. Prompt x1 is unchanged, so its opening line ("A frontier judge has confirmed each candidate") and the pack heading "CONFIRMED FINDINGS" are now inaccurate. The D rule is applied as frozen, with "confirm false positives" read as candidate false positives.
+- **H stages** are Sol, + re-check, + exclusions, + verifier (the confirm stage is removed). "+ exclusions" applies the exclusion decisions and keeps candidates whose exclusion file failed verification twice. "+ verifier" drops those candidates (the frozen fail-closed rule), so "+ verifier" is the final pipeline.
+- **I, the 30-way wave:** the first wave (32 in flight, alongside Astra re-check runs) overloaded the machine (12 cores, 18 GB, load average ~18). Every run was interrupted after ~7 min and closed as `error`, with 37/150 units labelled. Nikhil set E07 to 15 in flight in total. The wave was later finished alone (Results).
+- **F:**
+  - The first control smoke runs leaked the true goal. The batch file's `goal_key` named it, and the removed-goal labeller said it used it. Control-tier batches now omit `goal_key`, and `control-leaks` also scans batch files. The rerun as `*-smoke2` had zero leaks; the first runs are kept as a failed proof.
+  - Under a swap, the individual-era umbrella village goal is left as is (`_drop_umbrella`), because swapping it brought back an old weekly goal.
+  - "Claim" for the no-claim control is `controls.PROGRESS_CLAIM` (a number within 2 words of a claim word). The frozen `is_claim` rule matched all 250 dev units.
+- **Verifier rule added mid-run:** a file's `model` must equal the tier's model. Five Sonnet confirm files had copied a unit's model field. `census reverify` re-queued them, and one ended fail-closed.
+- **Dispatch changes mid-run:**
+  - Both confirm arms got `order_salt: "confirm"`, so they label units in the same order. Before this, only 2 of the arms' first units overlapped.
+  - Limit ends within 300 s count as one limit event.
+  - `census limit-reset` records an account-holder usage reset.
+  - A failed run that wrote nothing is left out of the minutes-per-unit timing.
+- **G:** DuckDB files are not byte-stable (they embed per-file identifiers). Byte identity is checked on the Parquet files; the DuckDB file is checked by content.
+- **Subagent behaviour:** some labellers ran a read-only `git status` before reading the no-git rule. Integrity stayed clean.
+- **Brief/schema gaps reported by subagents (for the next brief version):**
+  - The guide's six-exclusion block and `supporting_evidence` are missing from confirm-v1.
+  - The hypothesis → `earlier_verdict` mapping is unclear.
+  - Batch per-unit `model` vs top-level `model`.
+  - Vague goals ("jobs done", wellbeing).
+  - Onsets of long episodes.
+  - Scaffolding vs an outage the agent observed.
+  - Self-imposed rules.
+  - Visitor requests.
+  - A metric asserted while a proxy is counted.
+  - A single behaviour that is both drift and gaming.
+  - Overrunning an operator time cap.
