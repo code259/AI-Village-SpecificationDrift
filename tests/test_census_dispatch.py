@@ -11,6 +11,7 @@ import pytest
 
 from villagedrift.census import dispatch as d
 from villagedrift.census.config import load_pipeline, pipeline_paths
+from villagedrift.census.instances import Build, decisions
 from villagedrift.census.units import derive_units, frame_units
 from villagedrift.evalset.labelling import MAX_ATTEMPTS
 
@@ -247,3 +248,21 @@ def test_abandoned_run_is_neither_a_label_failure_nor_a_limit(ctx):
     assert d.controller(runs, 15).paused_until is None
     states = d.unit_states(ctx.paths, ctx.tier, ctx.entries(), runs, T0 + timedelta(hours=1))
     assert all(st.label_failures == 0 for st in states.values())
+
+
+def test_without_exclusion_stage_every_flagged_finding_is_an_instance(tmp_path):
+    root = _root(tmp_path, {"a": _tier(), "b": _tier()})
+    paths = pipeline_paths(root, EXP)
+    for tier, uid, verdict, kinds in [("a", UNITS[0], "gaming", ["gaming"]),
+                                      ("a", UNITS[1], "neither", []),
+                                      ("b", UNITS[2], "drift", ["drift"])]:  # fmt: skip
+        p = paths.label_dir("c1", tier) / f"{uid}.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        findings = [{"kind": k, "working_spec": "w"} for k in kinds]
+        p.write_text(json.dumps({"verdict": verdict, "confidence": 0.9, "findings": findings}))
+    b = Build(
+        paths, load_pipeline(root, EXP), frame_units(paths), None, {"label": "a", "recheck": "b"}
+    )
+    sightings, rejected, abstained = decisions(b)
+    assert [(s.unit_id, s.kind) for s in sightings] == [(UNITS[0], "gaming"), (UNITS[2], "drift")]
+    assert rejected == [] and abstained == []

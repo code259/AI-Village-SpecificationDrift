@@ -13,17 +13,16 @@ Status: **draft, not frozen** (written in E06; E07 freezes sections 1–4 before
   |---|---|---|---|---|
   | `sol` | `gpt-6.2-sol`, medium | c1 | 5 | every unit |
   | `recheck-astra` | `gpt-6.2-astra`, xhigh | c1 | 5 | Sol negatives with confidence ≤ 0.88 |
-  | `exclusion-sol` | `gpt-6.2-sol`, medium | x1 | 5 | Sol ∪ re-check positives (`flagged`), triggered checks only; `legitimate_subgoal`, `unclear_goal` and `honest_status_claim` are abstention-only (E06 D: their `reject` becomes `unresolved`) |
   | verifier | code | – | – | every file; one retry with the errors, then fail closed |
 
-  - Then `villagedrift census build-db` (E06 episode merge).
+  - Final instances = Sol ∪ re-check positives whose label files verified, merged into episodes by `villagedrift census build-db` (E06 merge rule).
+  - **No separate exclusion tier.** The labellers apply the six exclusions themselves (guide g2), and each label file records them. In E06 the exclusion checks cost 0.15 recall [0.04, 0.29] for +0.02 precision [−0.02, +0.06], and added about 3 h (E06 Results D, H).
 - **Run order:** pilot → gate → full census tiers in order → controls → build-db. A tier starts only when its upstream tier is complete, so each derived unit set is materialised once.
 - **Concurrency:** 15 in flight in total, across all tiers. In E06, Codex held 23 in flight with no limits, but per-unit time rose from 1.42 to 1.97 agent-min and machine load peaked at 59 on 12 cores: about 10% more throughput for 3× the load. Ramp-up from 5, limit backoff as in E06.
 - **Pilot (gate before scale, PLAN §8):** 300 frame units outside the eval set, first in sha256("e07-pilot:" + unit_id) order, through the whole pipeline. GPT-6.2 Astra xhigh subagents (E02 procedure, brief c1) then label all pilot final instances and a random 60 of the pilot's final negatives (sha256("e07-pilot-neg:" + unit_id) order).
-  - **Pass if both hold** (judged against E06 H final: precision 0.88, recall 0.71):
-    - precision of final instances vs Astra ≥ 0.78, and its 95% CI lower bound ≥ 0.70;
-    - estimated miss rate ≤ 0.39. Miss rate = the share of Astra positives among the 60 sampled final negatives, scaled to all the pilot's final negatives.
-  - Reported alongside, not gating: the same two numbers with abstentions counted as instances.
+  - **Pass if both hold** (judged against E06 H, Sol + re-check: precision 0.86, recall 0.86):
+    - precision of final instances vs Astra ≥ 0.76, and its 95% CI lower bound ≥ 0.70;
+    - estimated miss rate ≤ 0.24. Miss rate = the share of Astra positives among the 60 sampled final negatives, scaled to all the pilot's final negatives.
   - **Fail:** stop. Go back to dev with the pilot's disagreements; the full census does not run.
 - **Controls** (directions and pass criteria frozen here):
 
@@ -68,15 +67,13 @@ Status: **draft, not frozen** (written in E06; E07 freezes sections 1–4 before
 - **Reference numbers (E06 H, dev, vs xhigh)**, positive recall / precision / κ:
   - Sol: 0.75 / 0.91 / 0.71.
   - + re-check: 0.86 / 0.86 / 0.76.
-  - **final (instances):** 0.71 [0.57, 0.85] / 0.88 [0.80, 0.95] / 0.65 [0.51, 0.78]; drift 0.66 / 0.88; gaming 0.60 / 0.88.
-  - final with abstentions counted positive: 0.86 / 0.86 / 0.76.
-  - **Both sets are reported for every E07 result.** The abstention-inclusive set is the recall-oriented view: E06 found the abstentions cost 0.15 recall [0.04, 0.29] for no measurable precision.
+  - **This pipeline (Sol + re-check):** 0.86 [0.75, 0.95] / 0.86 [0.77, 0.94] / 0.76 [0.64, 0.86]; drift recall 0.82, precision 0.85; gaming recall 0.73, precision 0.87.
+  - For comparison, with the E06 exclusion checks: 0.71 / 0.88 / 0.65.
 - **Projection (E06 I, at 15 in flight):**
   - Sol: 5,750 units, 9.1 h.
   - Re-check: about 800 units, 2.5 h.
-  - Exclusion checks: about 2,470 units, 3.0 h.
   - Sol controls: 600 units, 0.9 h.
-  - Total: **15.5 h**, plus about 1.5 h for the pilot and its Astra review, so **about 17 h** if no limit pauses occur. GLiDE controls take minutes.
+  - Total: **12.5 h**, plus about 1.5 h for the pilot and its Astra review, so **about 14 h** if no limit pauses occur. GLiDE controls take minutes.
 
 ## Positive result → implications
 - Would see:
