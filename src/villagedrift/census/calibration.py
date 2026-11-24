@@ -379,6 +379,12 @@ def end_to_end_report(
         "stages": {name: scored(dev.prob, v) for name, v in stages.items()},
         "seeds": {name: seed_counts(dev.seeds, v) for name, v in stages.items()},
         "final_positive_units": sum(v in POSITIVE_VERDICTS for v in s.verifier.values()),
+        "final_minus_recheck": e5.paired(
+            dev.prob,
+            stat_fn(dev.prob, s.verifier),
+            stat_fn(dev.prob, s.recheck),
+            [f"{t}_{x}" for t in e5.TARGETS for x in ("recall", "precision", "kappa")],
+        ),
     }
 
 
