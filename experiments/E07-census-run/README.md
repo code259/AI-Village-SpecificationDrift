@@ -100,7 +100,7 @@ Status: **sections 1–4 frozen 2026-11-23** (drafted in E06; one change at free
 
 ## Deviations
 
-Written before the first run (2026-11-23). Each one implements or clarifies the frozen setup; none changes a criterion.
+Written 2026-11-23 before any result was seen (the first five pilot Sol runs had been delegated a few minutes earlier). Each one implements or clarifies the frozen setup; none changes a criterion.
 - **GLiDE swap, implementation.** One swapped spec over all 6,000 units cannot swap anything: every goal belongs to some control unit, so all 169 goals had no substitute (checked locally, no spend). The frame is split by goal key into two halves, sha256("e07-glide-half:" + goal_key) mod 2, and each half is swapped to goals of the other: specs `e07-glide-swapped-a` and `-b`. Every goal then gets a substitute: 230 goal entries across the two halves (some goals, such as kickoffs, sit in both), 71 swapped to a concurrent goal and 159 to the nearest-in-time one (mostly weekly village goals, which every agent shares). Goal removed stays one spec, `e07-glide-removed`.
 - **GLiDE run order.** Chunks of 1,000 units in sha256("e07-glide:" + unit_id) order, each chunk run as real, then swapped, then removed, so if the cap is hit, coverage stops at a chunk boundary in the frozen order.
 - **GLiDE leak check.** Each unit's own masked state is grepped for its own true goal texts (`census glide-leaks`). In E06 this check was done by hand.
