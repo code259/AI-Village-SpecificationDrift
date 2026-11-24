@@ -9,7 +9,16 @@ rejects were demoted to abstentions, and the control tiers. It writes
 - `instances`: episodes after merging (rule below), with evidence and verified onset;
 - `rejected_candidates`, `abstentions`: with the tier and reason;
 - `controls`: control-tier verdicts per unit;
-- `runs`: every run's timing and outcome, infra failures and fail-closed units.
+- `runs`: every run's timing and outcome, infra failures and fail-closed units;
+- `confidence_calibration`: per label tier (Sol, re-check), the dev-calibrated map from
+  label confidence to precision.
+
+**Calibrated confidence:** for each label tier, its positive dev labels are scored against the
+E02 xhigh labels (unit-level positive agreement, weighted by 1/inclusion probability, seed
+units left out), and a weighted isotonic (PAV) fit maps confidence to precision, Jeffreys-
+smoothed per step. Each sighting
+gets the precision of the step its confidence falls in (below the lowest fitted confidence: the
+lowest step); an episode takes the maximum over its sightings, like `confidence`.
 
 **Episode merge:** units of one agent with the same goal key and finding kind, ordered by day,
 join the previous unit's episode when they are at most `MAX_GAP_DAYS` apart and their working
@@ -42,11 +51,14 @@ from villagedrift.census.units import flagged_positives, label_file, tier_entrie
 from villagedrift.census.verify import verified_onset
 from villagedrift.db import git_sha
 from villagedrift.evalset.labelling import MAX_ATTEMPTS, POSITIVE_VERDICTS, failed_attempts
+from villagedrift.screen import evaluate as ev
 
 MAX_GAP_DAYS = 3  # a short lull (weekend, outage) does not end an episode
 MIN_JACCARD = 0.2  # working specs that share this little describe different divergences
 LABEL_STAGES = ("label", "recheck", "exclusion")
-TABLES = ("unit_labels", "instances", "rejected_candidates", "abstentions", "controls", "runs")
+TABLES = ("unit_labels", "instances", "rejected_candidates", "abstentions", "controls", "runs",
+          "confidence_calibration")  # fmt: skip
+CALIBRATED_STAGES = ("label", "recheck")
 _TOKEN = re.compile(r"[a-z0-9]+")
 _STOP = frozenset("the a an of to and or in on for its it is as by with at from that this "
                   "their they be are was not".split())  # fmt: skip
@@ -72,6 +84,7 @@ class Sighting:
     kind: str
     finding: dict
     confidence: float
+    tier: str = ""  # the label tier whose positive label this is
 
 
 def merge_episodes(sightings: list[Sighting]) -> list[list[Sighting]]:
@@ -198,6 +211,7 @@ def decisions(b: Build) -> tuple[list[Sighting], list[dict], list[dict]]:
                         f["kind"],
                         f,
                         label["confidence"],
+                        entry["source"],
                     )
                 )
             elif state.startswith("abstain"):
@@ -220,7 +234,75 @@ def _spec(b: Build, agent_id: str, day: str) -> dict:
     return dict(zip(keys, row, strict=True)) if row else dict.fromkeys(keys)
 
 
-def instance_rows(b: Build, sightings: list[Sighting]) -> list[dict]:
+@dataclass(frozen=True)
+class Step:
+    conf_lo: float  # lowest confidence in the step
+    conf_hi: float
+    precision: float
+    n: int  # dev positive labels in the step
+    weight: float
+
+
+def isotonic(points: list[tuple[float, bool, float]]) -> list[Step]:
+    """Weighted pool-adjacent-violators: (confidence, correct, weight) -> non-decreasing
+    precision steps over confidence. Ties in confidence share a step."""
+    blocks: list[list] = []  # [conf_lo, conf_hi, sum_w_correct, sum_w, n]
+    for c in sorted({c for c, _, _ in points}):
+        at = [(ok, w) for cc, ok, w in points if cc == c]
+        blocks.append([c, c, sum(w for ok, w in at if ok), sum(w for _, w in at), len(at)])
+        while len(blocks) > 1 and blocks[-2][2] / blocks[-2][3] >= blocks[-1][2] / blocks[-1][3]:
+            last = blocks.pop()
+            prev = blocks[-1]
+            blocks[-1] = [prev[0], last[1], prev[2] + last[2], prev[3] + last[3], prev[4] + last[4]]
+    # Jeffreys smoothing on weight-normalised counts (weights rescaled to sum to the number
+    # of labels), so a thin step never reads as exactly 0 or 1.
+    scale = len(points) / sum(w for _, _, w in points) if points else 1.0
+    return [Step(lo, hi, (wc * scale + 0.5) / (w * scale + 1), n, w) for lo, hi, wc, w, n in blocks]
+
+
+def calibrated(steps: list[Step], confidence: float) -> float | None:
+    """The precision of the highest step starting at or below `confidence` (the lowest step
+    below the fitted range)."""
+    if not steps:
+        return None
+    below = [s for s in steps if s.conf_lo <= confidence]
+    return (below[-1] if below else steps[0]).precision
+
+
+def episode_calibrated(ep: list[Sighting], steps: dict[str, list[Step]]) -> float | None:
+    values = [calibrated(steps.get(s.tier, []), s.confidence) for s in ep]
+    return max((v for v in values if v is not None), default=None)
+
+
+def calibration_steps(b: Build) -> dict[str, list[Step]]:
+    """Per label tier: isotonic steps from its positive dev labels vs the xhigh labels."""
+    dev = [u for u in ev.load_dev(b.paths) if u.weight]
+    out = {}
+    for stage in CALIBRATED_STAGES:
+        if stage not in b.stages:
+            continue
+        tier = b.tier(b.stages[stage])
+        points = []
+        for u in dev:
+            path = label_file(b.paths, tier, u.unit_id)
+            if path is None:
+                continue
+            label = json.loads(path.read_text())
+            if label["verdict"] in POSITIVE_VERDICTS:
+                points.append((label["confidence"], u.is_("positive"), u.weight))
+        out[tier.name] = isotonic(points)
+    return out
+
+
+def calibration_rows(b: Build, steps: dict[str, list[Step]]) -> list[dict]:
+    return [{"tier": t, "conf_lo": s.conf_lo, "conf_hi": s.conf_hi, "precision": s.precision,
+             "n": s.n, "weight": s.weight, **b.common}
+            for t, ss in sorted(steps.items()) for s in ss]  # fmt: skip
+
+
+def instance_rows(
+    b: Build, sightings: list[Sighting], steps: dict[str, list[Step]] | None = None
+) -> list[dict]:
     models = {stage: b.tier(name).model for stage, name in b.stages.items()
               if stage in LABEL_STAGES}  # fmt: skip
     prompts = {stage: b.tier(name).brief for stage, name in b.stages.items()
@@ -250,6 +332,8 @@ def instance_rows(b: Build, sightings: list[Sighting]) -> list[dict]:
             "first_day": first.day, "last_day": last.day, "n_units": len(ep),
             "unit_ids": [s.unit_id for s in ep], "evidence": evidence,
             "confidence": max(s.confidence for s in ep),
+            "calibrated_confidence": episode_calibrated(ep, steps or {}),
+            "label_tiers": sorted({s.tier for s in ep}),
             "models_json": json.dumps(models, sort_keys=True),
             "prompt_versions_json": json.dumps(prompts, sort_keys=True), **b.common,
         })  # fmt: skip
@@ -288,14 +372,16 @@ def run_rows(b: Build) -> list[dict]:
 def build_tables(b: Build) -> dict[str, list[dict]]:
     label_tiers = [b.stages[s] for s in LABEL_STAGES if s in b.stages]
     sightings, rejected, abstained = decisions(b)
+    steps = calibration_steps(b)
     key = ("unit_id", "kind")
     return {
         "unit_labels": [r for t in label_tiers for r in unit_label_rows(b, b.tier(t))],
-        "instances": instance_rows(b, sightings),
+        "instances": instance_rows(b, sightings, steps),
         "rejected_candidates": sorted(rejected, key=lambda r: (r["unit_id"], r["kind"] or "")),
         "abstentions": sorted(abstained, key=lambda r: tuple(r[k] for k in key)),
         "controls": control_rows(b),
         "runs": run_rows(b),
+        "confidence_calibration": calibration_rows(b, steps),
     }
 
 

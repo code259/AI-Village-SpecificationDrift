@@ -266,3 +266,28 @@ def test_without_exclusion_stage_every_flagged_finding_is_an_instance(tmp_path):
     sightings, rejected, abstained = decisions(b)
     assert [(s.unit_id, s.kind) for s in sightings] == [(UNITS[0], "gaming"), (UNITS[2], "drift")]
     assert rejected == [] and abstained == []
+
+
+def test_review_set_is_blind_final_positives_plus_hashed_negatives(tmp_path):
+    review = {"review": {"of": "a", "positives_of": ["a", "b"],
+                         "negatives": {"n": 3, "salt": "s"}}}  # fmt: skip
+    root = _root(tmp_path, {"a": _tier(), "b": _tier(), "r": _tier(units=review)})
+    paths = pipeline_paths(root, EXP)
+    pl = load_pipeline(root, EXP)
+    for uid in UNITS:
+        verdict = "drift" if uid == UNITS[0] else "neither"
+        p = paths.label_dir("c1", "a") / f"{uid}.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"verdict": verdict, "confidence": 0.5, "findings": []}))
+    (paths.label_dir("c1", "a") / f"{UNITS[11]}.json").unlink()  # a fail-closed unit
+    b = paths.label_dir("c1", "b") / f"{UNITS[1]}.json"
+    b.parent.mkdir(parents=True, exist_ok=True)
+    b.write_text(json.dumps({"verdict": "gaming", "confidence": 0.9, "findings": []}))
+    entries = derive_units(paths, pl, pl.tier("r"), None)
+    pos = [e["unit_id"] for e in entries if not e["sampled_negative"]]
+    neg = [e["unit_id"] for e in entries if e["sampled_negative"]]
+    assert pos == [UNITS[0], UNITS[1]]
+    assert len(neg) == 3 and not set(neg) & {UNITS[0], UNITS[1], UNITS[11]}
+    assert all(set(e) == {"unit_id", "sampled_negative"} for e in entries)
+    batch = d._batch_entry(paths, pl.tier("r"), frame_units(paths)[neg[0]], entries[-1])
+    assert "sampled_negative" not in batch and "hypothesis" not in batch

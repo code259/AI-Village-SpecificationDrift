@@ -1,0 +1,51 @@
+{
+  "dataset_revision": "57595f73",
+  "tiers": {
+    "pilot-sol": {
+      "model": "gpt-6.2-sol", "effort": "medium", "provider": "codex", "brief": "c1",
+      "batch_size": 5, "timeout_min": 45,
+      "units": {"set": "frame", "sample": {"salt": "e07-pilot", "n": 300, "exclude": "eval"}}
+    },
+    "pilot-recheck": {
+      "model": "gpt-6.2-astra", "effort": "xhigh", "provider": "codex", "brief": "c1",
+      "batch_size": 5, "timeout_min": 90,
+      "units": {"recheck": {"source": "pilot-sol", "cutoff": 0.88}}
+    },
+    "pilot-review": {
+      "model": "gpt-6.2-astra", "effort": "xhigh", "provider": "codex", "brief": "c1",
+      "batch_size": 5, "timeout_min": 90,
+      "units": {"review": {"of": "pilot-sol", "positives_of": ["pilot-sol", "pilot-recheck"],
+                           "negatives": {"n": 60, "salt": "e07-pilot-neg"}}}
+    },
+    "sol": {
+      "model": "gpt-6.2-sol", "effort": "medium", "provider": "codex", "brief": "c1",
+      "batch_size": 5, "timeout_min": 45,
+      "units": {"set": "frame"},
+      "reuse": ["experiments/E05-census-labeller/units/sol-medium",
+                "experiments/E07-census-run/units/pilot-sol"]
+    },
+    "recheck-astra": {
+      "model": "gpt-6.2-astra", "effort": "xhigh", "provider": "codex", "brief": "c1",
+      "batch_size": 5, "timeout_min": 90,
+      "units": {"recheck": {"source": "sol", "cutoff": 0.88}},
+      "reuse": ["experiments/E06-pipeline-calibration/units/recheck-astra",
+                "experiments/E07-census-run/units/pilot-recheck"]
+    },
+    "control-swapped": {
+      "model": "gpt-6.2-sol", "effort": "medium", "provider": "codex", "brief": "c1",
+      "batch_size": 5, "timeout_min": 45, "control": "e07-swapped",
+      "units": {"set": "frame", "sample": {"salt": "e07-control", "n": 300}}
+    },
+    "control-removed": {
+      "model": "gpt-6.2-sol", "effort": "medium", "provider": "codex", "brief": "c1",
+      "batch_size": 5, "timeout_min": 45, "control": "e07-removed",
+      "units": {"set": "frame", "sample": {"salt": "e07-control", "n": 300}}
+    }
+  },
+  "stages": {
+    "label": "sol",
+    "recheck": "recheck-astra",
+    "controls": ["control-swapped", "control-removed"],
+    "pilot": {"label": "pilot-sol", "recheck": "pilot-recheck", "review": "pilot-review"}
+  }
+}

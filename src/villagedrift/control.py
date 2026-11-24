@@ -287,9 +287,10 @@ def log_output(root: Path, spec: ControlSpec, argv: list[str], text: str) -> Non
 def leak_hits(spec: ControlSpec, log_text: str) -> dict[str, list[str]]:
     """Per unit, its true texts that occur in the log, matched as the masker matches
     (case-, whitespace- and quote-insensitive, whole words); empty = no leak."""
-    hits = {}
-    for uid, texts in spec.unit_texts.items():
-        found = [t for t in texts if re.search(rf"(?<!\w){_pattern(t)}(?!\w)", log_text, re.I)]
-        if found:
-            hits[uid] = found
-    return hits
+    return {uid: found for uid, texts in spec.unit_texts.items()
+            if (found := text_hits(texts, log_text))}  # fmt: skip
+
+
+def text_hits(true_texts: Iterable[str], text: str) -> list[str]:
+    """The true texts that occur in `text`, matched as the masker matches."""
+    return [t for t in true_texts if re.search(rf"(?<!\w){_pattern(t)}(?!\w)", text, re.I)]
