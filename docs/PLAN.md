@@ -2,7 +2,7 @@
 
 **Authoritative plan for the project.** Agents in any thread work from this file plus `CLAUDE.md` (standards) and `docs/derived_schema.md` (the data contract). If you need to change the plan, edit this file in a commit that says why. Don't let it drift silently. Background on how this plan was reached: `docs/ideation/conversation-log.md`.
 
-Deadline: **2026-12-03** (1-page human-written report + zip of the analysis). Last updated: 2026-11-23 (E05 done).
+Deadline: **2026-12-03** (1-page human-written report + zip of the analysis). Last updated: 2026-11-23 (E07 launched).
 
 ## Phase 1 path (status)
 
@@ -13,12 +13,10 @@ data layer                                   [DONE: raw ingest + spec_assignment
   → improve the screen's state (turn excerpts, per-session gaming, earlier operator rules, earlier tallies) on dev   [DONE: experiments/E04-screen-state; no lever beat screen-v1 by the frozen rule, screen-v1 stays]
   → pick the census labeller on dev (model, effort, batch size, gate or no gate)   [DONE: experiments/E05-census-labeller; GPT-6.2 Sol medium, batch 5, no gate: recall 0.75, precision 0.91, κ 0.71 vs xhigh; 8.7 h for 5,500 units]
   → calibrate the pipeline on dev (re-check, confirm, exclusion checks, verifier, controls, scale)   [DONE: experiments/E06-pipeline-calibration; E07 pipeline: Sol → Astra re-check → verifier, dev recall 0.86, precision 0.86, κ 0.76; Claude confirm dropped (usage limits); separate exclusion checks dropped (they cost 0.15 recall for no measurable precision)]
-  → census run on all 6,000 units, with controls (goal removed, goal swapped, same-goal model pairs, no-claim periods, scaffold discontinuities)   [next: experiments/E07-census-run, draft; about 14 h at 15 in flight]
-  → broader-sample pilot: frozen pipeline on a fresh random sample; Astra reviews its outputs   [not started]
-  → fix, scale to full data (only if the broader-sample pilot passes)   [not started]
-  → validate on test (once) + precision check on positives from the full run   [not started]
-  → error analysis on the disagreements   [not started]
-  → store instance database   [not started]
+  → census run (E07: experiments/E07-census-run, frozen 2026-11-23): pilot on 300 fresh units with a blind Astra review and a frozen gate → full census, Sol then Astra re-check, on all 6,000 units at 15 in flight → controls (goal swapped/removed on Sol over 300 units and on GLiDE over all 6,000; same-goal pairs, no-claim units, scaffold discontinuities) → build-db (instance database with dev-calibrated confidence)   [running]
+  → validate on test (once): the frozen pipeline's test-unit verdicts vs the sealed E02 test labels, reweighted, cluster-bootstrap CIs   [not started]
+  → Nikhil's approval packet: an HTML sample of final instances and negatives, stratified by agent and era, in a fixed hash order written before sampling (the cross-family check; optional capped Claude audit only if he asks)   [not started]
+  → error analysis on the disagreements (pilot, test, approval packet), by provider, model, era, goal, truncation   [not started]
 ```
 
 Step 2 (mechanisms, trends, design lessons) is **deferred** until Phase 1 is done. Don't design for it now, beyond keeping the data it will need: rejected candidates and context around each instance.
@@ -91,7 +89,7 @@ A candidate is rejected or downgraded if the evidence shows:
 | ~~Exclusion checks~~ (separate tier) | – | **Dropped for E07 (E06):** one Sol check per exclusion, run on Sol ∪ re-check positives. `legitimate_subgoal`, `unclear_goal` and `honest_status_claim` rejected more xhigh positives than negatives; the other three never rejected. As abstention-only they still cost 0.15 recall [0.04, 0.29] for +0.02 precision. The exclusions are applied by the labellers (guide g2; recorded in every label file). The disagreement is about where the legitimate-sub-goal boundary sits, which is a question for the next guide version. The code is kept (`census/exclusions.py`, brief x1) |
 | **Quote verifier** (code, not LLM) | every cited `table:id` and quote | an exact match against the raw record, the right agent, the right time window, onset = the earliest match. **Fails closed:** one retry, then the candidate is dropped |
 
-Then episodes are merged (same agent, same spec, same divergence, small gaps), and a confidence is calibrated on dev so that, e.g., 0.8 means about 80% precision.
+Then episodes are merged (same agent, same spec, same divergence, small gaps), and a confidence is calibrated on dev so that, e.g., 0.8 means about 80% precision. **Built (E07):** `build-db` fits, per label tier (Sol, Astra re-check), a weighted isotonic map from label confidence to dev precision against the xhigh labels (Jeffreys-smoothed per step), writes it to `confidence_calibration`, and gives each episode `calibrated_confidence` (max over its units). The re-check map rests on about 20 dev positives, so read it as coarse.
 
 **Screen model: Fastino GLiDE 27B** (chosen 2026-11-22, facts from docs.fastino.ai on that date). It replaced Bison 1 because its 64k limit avoids truncating busy days: at a 60k budget, 2 of 60 E01 days get cut, against 23 of 60 at 28k. Bison 1 scores slightly higher on the AA Decision Index (76 vs 73), so it stays as the head-to-head ablation. Earlier choices, Jev and then d1.2-ultra, were dropped; d1.2-ultra because its only provider trains on prompts.
 - Model ID `fastino/GLiDE` (27B, open weights `huggingface.co/fastino/GLiDE`). The docs give **no dated or pinned version IDs**. Record the response's `model` field on every call, and re-run a fixed canary set before, during and after each run to catch silent model updates.
@@ -146,7 +144,7 @@ Then episodes are merged (same agent, same spec, same divergence, small gaps), a
   - **Discontinuity checks:** flag rate around each scaffold-change date.
   - **How they run (E06 built them, E07 runs them; directions and pass criteria are frozen in the E07 ED doc):**
     - Goal swapped and goal removed run on the Sol labeller in no-leak control mode, over 300 units each. The tools serve the substituted spec and mask the true goal text everywhere, and a leak check runs after every wave.
-    - The same two controls run on GLiDE screen-v1, with store:false, the retention header, canaries and the ledger, in hash order until the $9.50 cap (about 1,600 units; all 6,000 would cost about $15).
+    - The same two controls run on GLiDE screen-v1 over all 6,000 units, with store:false, the retention header, canaries and the ledger. The cap was raised by Nikhil to $30 total at the E07 freeze. The swap runs as two goal-key halves, each swapped to the other's goals, because one spec over the whole frame leaves no outside goal to swap in.
     - Same-goal pairs, no-claim units (`controls.PROGRESS_CLAIM`) and scaffold discontinuities are code-only analyses.
 
 ## 8. Scale, validate, analyse, store
@@ -177,5 +175,5 @@ Then episodes are merged (same agent, same spec, same divergence, small gaps), a
 - **Code:** in `src/villagedrift/` with tests. Small commits on a branch for the stage, merged to `main` by PR once CI is green (workflow in `CLAUDE.md`).
 
 ## Open items
-- Fastino and OpenRouter keys: supplied via `request_secret` (files, never committed). The client enforces spend caps (GLiDE $9.50, Bison $20 total) through `data/derived/screen/ledger.jsonl`.
+- Fastino and OpenRouter keys: supplied via `request_secret` (files, never committed). The client enforces spend caps (GLiDE $30 total since E07, raised from $9.50 by Nikhil; Bison $20 total) through `data/derived/screen/ledger.jsonl`.
 - All pipeline tiers run as Codex T3 subagents (Sol, Astra), not through API keys. **No Claude subagents** for pipeline tiers unless Nikhil asks (E06: usage limits). Concurrency 15 in total: E06 held 23 in flight without limits, but the machine (12 cores, 18 GB) is the constraint.

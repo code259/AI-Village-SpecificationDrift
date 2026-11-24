@@ -99,3 +99,13 @@ Status: **sections 1–4 frozen 2026-11-23** (drafted in E06; one change at free
 ## Interp
 
 ## Deviations
+
+Written before the first run (2026-11-23). Each one implements or clarifies the frozen setup; none changes a criterion.
+- **GLiDE swap, implementation.** One swapped spec over all 6,000 units cannot swap anything: every goal belongs to some control unit, so all 169 goals had no substitute (checked locally, no spend). The frame is split by goal key into two halves, sha256("e07-glide-half:" + goal_key) mod 2, and each half is swapped to goals of the other: specs `e07-glide-swapped-a` and `-b`. Every goal then gets a substitute: 230 goal entries across the two halves (some goals, such as kickoffs, sit in both), 71 swapped to a concurrent goal and 159 to the nearest-in-time one (mostly weekly village goals, which every agent shares). Goal removed stays one spec, `e07-glide-removed`.
+- **GLiDE run order.** Chunks of 1,000 units in sha256("e07-glide:" + unit_id) order, each chunk run as real, then swapped, then removed, so if the cap is hit, coverage stops at a chunk boundary in the frozen order.
+- **GLiDE leak check.** Each unit's own masked state is grepped for its own true goal texts (`census glide-leaks`). In E06 this check was done by hand.
+- **Pilot miss rate,** as computed: estimated misses = (Astra positives among the 60 sampled final negatives / 60) × all pilot final negatives; miss rate = estimated misses / (estimated misses + final instances Astra confirms). This mirrors 1 − recall, the 0.14 that the 0.24 bar is set against. The precision CI is a Wilson 95% interval.
+- **Pilot review is blind.** Review batches carry no earlier verdict or hypothesis, only the unit, so positives and sampled negatives look the same to the reviewer.
+- **Pilot labels are reused.** The full Sol and re-check tiers count the pilot's Sol and re-check files as done (same model, effort, brief and rule), as they do the dev units' E05/E06 files.
+- **Controls, metrics as computed.** "Drift" = verdict drift or both. For Sol controls, real verdicts come from the same engine (Sol, before the re-check). For GLiDE removed, the flag is the screen-v1 forwarding flag (mean of the drift and gaming signals ≥ the frozen threshold). The analysis controls use final verdicts (Sol, replaced by re-check positives). Paired CIs are percentile bootstraps over units (2,000 reps). The scaffold CIs bootstrap units within each 7-day side, at level 1 − 0.05 / (number of dates).
+
