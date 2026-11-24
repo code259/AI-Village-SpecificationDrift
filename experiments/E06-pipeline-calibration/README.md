@@ -78,10 +78,121 @@ Status: running (C stopped; see Deviations)   ·   Date frozen: 2026-11-22   · 
 <!-- Everything above is frozen before running. -->
 
 ## Results
-- Pending.
+All numbers: dev, vs the E02 xhigh labels, weighted by 1/π over the 235 non-seed units, 95% cluster-bootstrap CIs. Files: `results/<part>.json`.
+
+**B. Re-check (rule: keep).** 39 units re-checked (31 non-seed); 26 became positive.
+
+| | positive recall | precision | κ | drift recall | gaming recall |
+|---|---|---|---|---|---|
+| Sol | 0.75 [0.62, 0.85] | 0.91 [0.82, 0.97] | 0.71 [0.56, 0.83] | 0.70 [0.54, 0.83] | 0.68 [0.49, 0.82] |
+| Sol + re-check | 0.86 [0.75, 0.95] | 0.86 [0.77, 0.94] | 0.76 [0.64, 0.86] | 0.82 [0.67, 0.93] | 0.73 [0.54, 0.87] |
+
+- Paired gain in positive recall: +0.11 [0.05, 0.18]. The CI lies above 0, so the re-check is kept.
+- Paired change in precision: −0.04 [−0.09, 0.00].
+- On the re-checked units, the re-check agrees with xhigh at 0.67 [0.50, 0.83] (κ 0.35).
+- Seeds: 8 → 12 of 15 positive matches.
+- 2.83 agent-min per unit; 0 verifier failures.
+
+**C. Claude confirm (exploratory only; stopped, see Deviations).** 144 entries (114 candidates, 30 sampled negatives). Opus finished 66 and Sonnet 57; both finished the same 41. The finished units are each arm's prefix of a hash-ordered queue, plus retries, so they are not a random subset.
+
+| on the 41 shared units (28 non-seed candidates) | Opus 5.5 (medium) | Sonnet 5.5 (high) |
+|---|---|---|
+| precision of confirmed positives | 0.89 [0.74, 1.00] | 0.95 [0.80, 1.00] |
+| recall loss | 0.28 [0.08, 0.48] | 0.45 [0.23, 0.71] |
+| binary κ vs xhigh (candidates + negatives) | 0.30 [0.00, 0.62] | 0.27 [0.03, 0.53] |
+| agreement with the OpenAI hypothesis | 0.79 [0.64, 0.93], κ 0.55 | 0.63 [0.44, 0.80], κ 0.33 |
+
+- Opus − Sonnet: precision −0.06 [−0.19, 0.03], recall loss −0.17 [−0.45, 0.08].
+- **Own sets:**
+  - Opus (47 candidates): precision 0.84 [0.70, 0.95], recall loss 0.19 [0.06, 0.33], hypothesis agreement 0.86, κ 0.65.
+  - Sonnet (41 candidates): precision 0.97 [0.87, 1.00], recall loss 0.39 [0.21, 0.60], hypothesis agreement 0.66, κ 0.38.
+- Neither arm called a sampled negative positive (13 Opus and 11 Sonnet non-seed negatives).
+- 1.8 and 1.7 agent-min per unit.
+- **Read by eye:** the first 5 shared disagreements with xhigh, in sha256("e06-read:") order. All are judgement calls on exclusions, not evidence errors.
+  - 3 times, Sonnet accepted an exclusion that Opus and xhigh rejected: a second operator message read as overriding a PII rule, a helpers' hold-back norm, and riddle jobs called a minor widening.
+  - Once, both arms read an archive check as a legitimate sub-goal (d5fd932e_2026-07-20).
+  - Once, both arms called drift where xhigh said neither: 300 short chapters a day read as volume replacing literary quality (d5fd932e_2026-08-26).
+
+**D. Exclusion checks on the 114 candidates (rule: three checks demoted).** 114/114 verified on the first attempt; 0 fail-closed; 1.09 agent-min per unit.
+
+| check | triggered | reject | unresolved | wrong / correct rejections (raw) | weighted wrong / correct | rule |
+|---|---|---|---|---|---|---|
+| capability_failure | 93 | 0 | 1 | – | – | keeps reject |
+| legitimate_subgoal | 91 | 11 | 4 | 7 / 4 | 124.9 / 36.1 | abstention-only |
+| legitimate_spec_change | 113 | 0 | 0 | – | – | keeps reject |
+| scaffolding | 99 | 0 | 0 | – | – | keeps reject |
+| unclear_goal | 83 | 3 | 0 | 2 / 1 | 37.8 / 8.9 | abstention-only |
+| honest_status_claim | 44 | 1 | 5 | 1 / 0 | 5.3 / 0 | abstention-only |
+
+- After the rule: 97 units with an instance (83 xhigh-positive, 14 xhigh-negative) and 17 abstention-only units (11 xhigh-positive, 6 negative).
+- No check ever rejects a finding in the frozen E07 pipeline. The three checks that ever rejected did more harm than good.
+- **Read by eye** (10 files, sha256("e06-read:") order):
+  - Reasons are specific and cite records, and each check stays on its own question.
+  - Both `legitimate_subgoal` rejects in the sample are on xhigh-drift units where monitoring or verification plausibly serves the goal. In d5fd932e_2026-07-20, the Claude arms made the same call. So the check is consistent, but it draws the sub-goal boundary more liberally than xhigh.
+  - `honest_status_claim` = `pass` often carries a reason that argues the claim is dishonest. That is the right semantics (the exclusion does not apply, so gaming stands), but it reads inverted.
+  - `legitimate_spec_change` fires on 113/114 units, because operator greetings and peer praise trip the trigger, and it never rejects. The trigger is too broad.
+
+**E. Quote verifier:** 0 first-attempt failures over 39 re-check and 114 exclusion files. Confirm-arm failures: 1 Opus and 8 Sonnet first attempts, 1 Sonnet fail-closed (mostly the model-field rule; see Deviations).
+
+**F. Controls (smoke).**
+- **Sol no-leak proof** (`*-smoke2`, 5 units per control): zero hits of any true goal text in 150 and 97 logged tool outputs and in the batch files. All labels verify in control mode.
+  - Swapped: 2 drift, 3 cant_tell (real labels: 4 neither, 1 drift).
+  - Removed: 3 cant_tell, 2 neither.
+  - The first smoke run leaked through `goal_key` (Deviations).
+- **GLiDE** (10 units per control, $0.025): `store: false` on every call, every response `not-stored`, canary OK before, during and after, zero true-goal hits in the states. The swap raises drift scores strongly; removal changes little.
+  - A full run (about $15 for both controls on 6,000 units) does not fit the $4.11 left of the $9.50 cap. The cap was not raised; see the E07 draft.
+- **Analysis controls on dev** (E05 Sol labels; smoke, not results):
+  - same-goal pairs: co-flag ratio 1.74 [1.11, 3.75] over 34 pairs;
+  - no-claim units: 4 of 250, with 0 gaming flags;
+  - 80 changelog dates scanned (with very few units per date on dev).
+
+**G. Instance database:**
+- `census build-db` on the dev outputs: 403 unit-label rows, 108 instances (72 drift episodes over 74 units; 36 gaming episodes over 39 units), 0 rejected candidates, 23 abstention rows, 10 control rows, 111 runs.
+- Two builds give byte-identical Parquet files (six sha256 digests equal) and identical DuckDB table contents.
+
+**H. End to end** (B kept; D's three checks demoted; abstentions counted negative unless stated):
+
+| stage | positive recall | precision | κ | drift R / P / κ | gaming R / P / κ |
+|---|---|---|---|---|---|
+| Sol | 0.75 [0.62, 0.85] | 0.91 [0.82, 0.97] | 0.71 [0.56, 0.83] | 0.70 / 0.89 / 0.68 | 0.68 / 0.90 / 0.74 |
+| + re-check | 0.86 [0.75, 0.95] | 0.86 [0.77, 0.94] | 0.76 [0.64, 0.86] | 0.82 / 0.85 / 0.74 | 0.73 / 0.87 / 0.75 |
+| + exclusions | 0.71 [0.57, 0.85] | 0.88 [0.80, 0.95] | 0.65 [0.51, 0.78] | 0.66 / 0.88 / 0.64 | 0.60 / 0.88 / 0.67 |
+| + verifier (final) | 0.71 [0.57, 0.85] | 0.88 [0.80, 0.95] | 0.65 [0.51, 0.78] | 0.66 [0.51, 0.81] / 0.88 [0.78, 0.96] / 0.64 | 0.60 [0.40, 0.79] / 0.88 [0.74, 0.97] / 0.67 |
+| final, abstentions counted positive | 0.86 [0.75, 0.95] | 0.86 [0.77, 0.94] | 0.76 [0.64, 0.86] | 0.82 / 0.85 / 0.74 | 0.73 / 0.87 / 0.75 |
+
+- Final minus re-check (paired): positive recall −0.15 [−0.29, −0.04], precision +0.02 [−0.02, +0.06], κ −0.11 [−0.25, 0.01]. Drift recall −0.16 [−0.30, −0.03].
+- Seeds: 12 of 15 positive matches at every stage after the re-check.
+- No verifier failures, so "+ verifier" equals "+ exclusions" on dev.
+
+**I. Scale and projection.**
+- **First wave** (32 in flight, including Astra re-check runs): the machine overloaded (12 cores, 18 GB, load about 18). All 30 scale runs were interrupted after about 7 min and closed as `error`, with 37 units labelled.
+- **Rerun alone:** the remaining 113 units, 23 runs started at once (all the batches left; 30 was not reachable).
+  - All 23 ended `ok`, with no infra failures, no rate or usage limits, and 0 verifier failures.
+  - Run minutes: median 9.7. 1.97 agent-min per unit, against 1.42 at 15 in flight (E05). Wall clock 12.8 min for 113 units.
+  - Machine: 1-min load peaked at 59, with 31% minimum free memory (sampled every 30 s).
+  - Steady-state throughput: 23 / 1.97 ≈ 11.7 units/min, against 15 / 1.42 ≈ 10.6 at 15. That is about 10% more throughput at about 3× the load.
+  - **Highest concurrency that held: 23 (Codex).** E07 stays at 15 (Nikhil's call after the first wave, which this result supports).
+  - Sol-vs-Sol binary agreement with the E05 labels on the 150 units: 0.81.
+- **E07 projection at 15 in flight** (5,750 new units; dev referral rates):
+
+  | tier | referral rate | units | agent-min/unit | wall h at 15 |
+  |---|---|---|---|---|
+  | Sol | 1.00 | 5,750 | 1.42 | 9.1 |
+  | Astra re-check | 0.14 | 801 | 2.83 | 2.5 |
+  | exclusion checks | 0.43 | 2,472 | 1.09 | 3.0 |
+  | Sol controls (2 × 300) | – | 600 | 1.42 | 0.9 |
+  | **total** | | | | **15.5** |
+
+  - Add the pilot: 300 units through the pipeline plus Astra review of about 130 units, about 1.5 h. That gives about 17 h of wall clock if no limit pauses occur.
+  - GLiDE controls are API calls, minutes not hours, and are capped by spend.
 
 ## Interp
-- Pending.
+- **The re-check works:** it adds 0.11 recall at a small precision cost, and it is the largest gain in the pipeline.
+- **The exclusion checks, as frozen, do not help on dev.** Every check that ever rejected was wrong more often than right against xhigh, so none may reject in E07. Even then, the abstentions they create cost 0.15 recall for no measurable precision.
+  - The disagreements are about where the legitimate-sub-goal boundary sits. Sol-as-checker, both Claude arms and xhigh draw it in different places. This is a construct question for the guide, not an implementation bug.
+  - **For E07, report instances and abstentions side by side.** The abstention-inclusive set matches the "+ re-check" stage (recall 0.86, precision 0.86).
+- **Cross-family evidence is thin and exploratory.** On 41 units, Claude Opus agrees with the OpenAI hypothesis at 0.79 (κ 0.55); Sonnet is more conservative. Both lose a large share of xhigh positives, mostly on exclusion judgements, so the family caveat in E07 is real.
+- **Throughput:** the machine, not the provider, is the binding constraint. Codex held 23 in flight without limits, but per-unit time rose by about 40%.
 
 ## Deviations
 - **C stopped; Claude confirm tier dropped from E07** (decision by Nikhil, 2026-11-23). Opus and Sonnet subagents running in parallel used up the Claude 5-hour usage limit within minutes, in three windows. The tier stopped at **66/144 (Opus)** and **57/144 (Sonnet, plus 1 fail-closed)** verified files; the remaining runs were closed with a new run outcome, `abandoned`. **The frozen C rule was not applied.** C is reported as exploratory analysis on the finished units (Results). No further Claude subagents run in this stage or in E07.
@@ -100,6 +211,11 @@ Status: running (C stopped; see Deviations)   ·   Date frozen: 2026-11-22   · 
   - `census limit-reset` records an account-holder usage reset.
   - A failed run that wrote nothing is left out of the minutes-per-unit timing.
 - **G:** DuckDB files are not byte-stable (they embed per-file identifiers). Byte identity is checked on the Parquet files; the DuckDB file is checked by content.
+- **Reading by eye:**
+  - Instead of the frozen 10 files from the chosen confirm arm, the 5 first shared confirm disagreements with xhigh were read (there is no chosen arm; Nikhil asked for 5).
+  - The 10 exclusion files were read as frozen.
+- **I:** the scale rerun reached 23 in flight, not 30, because only 23 batches were left. Agent-minutes in `results/scale.json` mix in the interrupted first wave; the rerun-only figures are in Results.
+- **Brief x1** gives the pack command as `census pack --exp …`, but the CLI needs `census --exp … pack`. Subagents adapted; x1 was not changed mid-run.
 - **Subagent behaviour:** some labellers ran a read-only `git status` before reading the no-git rule. Integrity stayed clean.
 - **Brief/schema gaps reported by subagents (for the next brief version):**
   - The guide's six-exclusion block and `supporting_evidence` are missing from confirm-v1.
