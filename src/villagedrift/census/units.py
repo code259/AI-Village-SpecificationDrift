@@ -10,7 +10,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
 
@@ -102,6 +102,19 @@ def hypothesis(tier: str, label: dict) -> dict:
 Triggers = Callable[[str, dict], list[dict]]  # (unit_id, positive label) -> triggered checks
 
 
+def flagged_positives(
+    paths: ExperimentPaths, pipeline: Pipeline, tiers: Sequence[str]
+) -> dict[str, str]:
+    """Unit -> the tier whose positive label it carries, over `tiers` (later tiers win)."""
+    source: dict[str, str] = {}
+    for name in tiers:
+        src = pipeline.tier(name)
+        for uid in tier_unit_ids(paths, pipeline, src):
+            if is_positive(read_label(paths, src, uid)):
+                source[uid] = name
+    return dict(sorted(source.items()))
+
+
 def derive_units(
     paths: ExperimentPaths, pipeline: Pipeline, tier: Tier, triggers: Triggers | None
 ) -> list[dict]:
@@ -140,14 +153,10 @@ def derive_units(
     if "flagged" in spec:
         if triggers is None:
             raise ValueError("flagged units need the exclusion triggers")
-        source: dict[str, str] = {}  # unit -> the tier whose positive label it carries
-        for name in spec["flagged"]["positives_of"]:
-            src = pipeline.tier(name)
-            for uid in tier_unit_ids(paths, pipeline, src):
-                if is_positive(read_label(paths, src, uid)):
-                    source[uid] = name  # later tiers take precedence
         out = []
-        for uid, name in sorted(source.items()):
+        for uid, name in flagged_positives(
+            paths, pipeline, spec["flagged"]["positives_of"]
+        ).items():
             label = read_label(paths, pipeline.tier(name), uid)
             assert label is not None
             kinds = [f["kind"] for f in label["findings"]]

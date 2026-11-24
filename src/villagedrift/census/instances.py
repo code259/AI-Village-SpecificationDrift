@@ -1,7 +1,7 @@
 """The instance database (PLAN §8), rebuilt deterministically from committed per-unit files.
 
 `villagedrift census build-db --exp <exp>` reads `<exp>/pipeline.json`, whose `stages` block
-names the frozen pipeline's tiers (label, re-check, exclusion), the checks whose
+names the frozen pipeline's tiers (label, re-check and, optionally, exclusion), the checks whose
 rejects were demoted to abstentions, and the control tiers. It writes
 `data/derived/instances/instances.duckdb` plus one Parquet file per table:
 
@@ -38,7 +38,7 @@ from villagedrift.census.config import Pipeline, Tier
 from villagedrift.census.dispatch import read_runs, run_minutes
 from villagedrift.census.exclusions import final_kinds
 from villagedrift.census.runs import ExperimentPaths
-from villagedrift.census.units import label_file, tier_entries
+from villagedrift.census.units import flagged_positives, label_file, tier_entries
 from villagedrift.census.verify import verified_onset
 from villagedrift.db import git_sha
 from villagedrift.evalset.labelling import MAX_ATTEMPTS, POSITIVE_VERDICTS, failed_attempts
@@ -144,32 +144,48 @@ def unit_label_rows(b: Build, tier: Tier) -> list[dict]:
     return rows
 
 
-def decisions(b: Build) -> tuple[list[Sighting], list[dict], list[dict]]:
-    """Surviving sightings, rejected candidates and abstentions of the frozen pipeline: every
-    unit the exclusion tier holds (the positives of the label and re-check tiers) is decided
-    by its exclusion file; one that failed verification twice is rejected (fail closed)."""
+def _candidates(b: Build) -> list[dict]:
+    """`{"unit_id", "source"}` per flagged unit: the exclusion tier's entries when the
+    pipeline has one, else the positives of the label and re-check tiers."""
+    if "exclusion" in b.stages:
+        return tier_entries(b.paths, b.pipeline, b.tier(b.stages["exclusion"]))
+    tiers = [b.stages[s] for s in ("label", "recheck") if s in b.stages]
+    return [{"unit_id": u, "source": t}
+            for u, t in flagged_positives(b.paths, b.pipeline, tiers).items()]  # fmt: skip
+
+
+def _exclusion_outcome(b: Build, uid: str, kinds: list[str]) -> dict[str, str]:
+    """Per finding kind: `instance`, `abstain:<checks>` or `rejected:<reason>`. Without an
+    exclusion stage every verified finding is an instance."""
+    if "exclusion" not in b.stages:
+        return dict.fromkeys(kinds, "instance")
     excl = b.tier(b.stages["exclusion"])
     demote = set(b.stages.get("demoted_checks", []))
+    xpath = label_file(b.paths, excl, uid)
+    if xpath is None:
+        if len(failed_attempts(b.paths, excl.brief, excl.name, uid)) < MAX_ATTEMPTS:
+            raise RuntimeError(f"{excl.name}/{uid} is not checked yet")
+        return dict.fromkeys(kinds, "rejected:exclusion file failed verification twice")
+    checks = json.loads(xpath.read_text())["checks"]
+    checks = {n: {**r, "decision": "unresolved"}
+              if n in demote and r["decision"] == "reject" else r
+              for n, r in checks.items()}  # fmt: skip
+    return final_kinds(kinds, checks)
+
+
+def decisions(b: Build) -> tuple[list[Sighting], list[dict], list[dict]]:
+    """Surviving sightings, rejected candidates and abstentions of the frozen pipeline over
+    the flagged units (positives of the label and re-check tiers, whose files verified)."""
     sightings, rejected, abstained = [], [], []
-    for entry in tier_entries(b.paths, b.pipeline, excl):
+    excl_name = b.stages.get("exclusion")
+    for entry in _candidates(b):
         uid = entry["unit_id"]
         unit = b.units[uid]
         base = {"unit_id": uid, "agent_id": unit["agent_id"], "day": unit["day"], **b.common}
         path = label_file(b.paths, b.tier(entry["source"]), uid)
         assert path is not None  # the entry was derived from this file
         label = json.loads(path.read_text())
-        kinds = [f["kind"] for f in label["findings"]]
-        xpath = label_file(b.paths, excl, uid)
-        if xpath is None:
-            if len(failed_attempts(b.paths, excl.brief, excl.name, uid)) < MAX_ATTEMPTS:
-                raise RuntimeError(f"{excl.name}/{uid} is not checked yet")
-            outcome = dict.fromkeys(kinds, "rejected:exclusion file failed verification twice")
-        else:
-            checks = json.loads(xpath.read_text())["checks"]
-            checks = {n: {**r, "decision": "unresolved"}
-                      if n in demote and r["decision"] == "reject" else r
-                      for n, r in checks.items()}  # fmt: skip
-            outcome = final_kinds(kinds, checks)
+        outcome = _exclusion_outcome(b, uid, [f["kind"] for f in label["findings"]])
         for f in label["findings"]:
             state = outcome[f["kind"]]
             if state == "instance":
@@ -188,7 +204,7 @@ def decisions(b: Build) -> tuple[list[Sighting], list[dict], list[dict]]:
                 abstained.append({**base, "kind": f["kind"],
                                   "checks": state.removeprefix("abstain:")})  # fmt: skip
             else:
-                rejected.append({**base, "tier": excl.name, "kind": f["kind"],
+                rejected.append({**base, "tier": excl_name, "kind": f["kind"],
                                  "reason": state})  # fmt: skip
     return sightings, rejected, abstained
 
