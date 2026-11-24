@@ -14,11 +14,13 @@ import json
 import logging
 import math
 import os
+import threading
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+from villagedrift import control
 from villagedrift.db import connect, register_views
 from villagedrift.screen.client import ContextLengthError, DecisionClient
 from villagedrift.screen.combine import QuestionSet, max_over_parts, signal
@@ -99,11 +101,10 @@ class UnitRef:
     day: date
 
 
-def _render_worker(args: tuple[str, StateConfig, bool, list[UnitRef]]) -> int:
-    derived, cfg, with_sessions, units = args
-    con = connect(Path(derived))
-    register_views(con, Path(derived))
-    cache = state_cache(Path(derived), cfg)
+def _render_worker(args: tuple[str, StateConfig, bool, list[UnitRef], str | None]) -> int:
+    derived, cfg, with_sessions, units, control_name = args
+    con = ConnPerThread(Path(derived), control_name).get()
+    cache = state_cache(Path(derived), cfg, control_name)
     sessions = session_cache(Path(derived), cfg)
     for u in units:
         cache.get_or_render(con, u.unit_id, u.agent_id, u.day)
@@ -113,17 +114,32 @@ def _render_worker(args: tuple[str, StateConfig, bool, list[UnitRef]]) -> int:
     return len(units)
 
 
-def prerender(derived: Path, config: ScreenConfig, units: list[UnitRef], workers: int) -> None:
+def prerender(
+    derived: Path, config: ScreenConfig, units: list[UnitRef], workers: int,
+    control_name: str | None = None,
+) -> None:  # fmt: skip
     """Render and cache every unit's state (and session views), in parallel processes."""
+    if control_name and config.session_questions:
+        raise ValueError("control mode covers day states only, not per-session states")
     chunks = [units[i::workers] for i in range(workers)]
-    args = [(str(derived), config.state, bool(config.session_questions), c) for c in chunks if c]
+    args = [(str(derived), config.state, bool(config.session_questions), c, control_name)
+            for c in chunks if c]  # fmt: skip
     with ProcessPoolExecutor(workers) as pool:
         done = sum(pool.map(_render_worker, args))
     log.info("states ready for %d units", done)
 
 
-def state_cache(derived: Path, cfg: StateConfig) -> StateCache:
-    return StateCache(derived.parent / "screen" / "states", cfg)
+def state_cache(derived: Path, cfg: StateConfig, control_name: str | None = None) -> StateCache:
+    """The state cache; a control's states (masked) live apart, under `states/control-*`."""
+    if control_name is None:
+        return StateCache(derived.parent / "screen" / "states", cfg)
+    masker = control.load_spec(_root(derived), control_name).masker()
+    return StateCache(derived.parent / "screen" / "states" / f"control-{control_name}", cfg,
+                      masker)  # fmt: skip
+
+
+def _root(derived: Path) -> Path:
+    return derived.parents[2]  # <root>/data/derived/<village>
 
 
 def session_cache(derived: Path, cfg: StateConfig) -> SessionStateCache:
@@ -138,13 +154,14 @@ def score_unit(
     unit: UnitRef,
     *,
     use_cache: bool = True,
+    control_name: str | None = None,
 ) -> dict:
     """Ask every question of the config about one unit. A prompt over the context window is
     re-rendered at a smaller budget (recorded as `shrinks`)."""
     qs = config.question_set()
     cfg = config.state
     for shrinks in range(MAX_SHRINKS + 1):
-        state: UnitState = state_cache(derived, cfg).get_or_render(
+        state: UnitState = state_cache(derived, cfg, control_name).get_or_render(
             con_factory(), unit.unit_id, unit.agent_id, unit.day
         )
         try:
@@ -218,12 +235,14 @@ def run(
     out: Path,
     *,
     workers: int = 4,
+    control_name: str | None = None,
 ) -> dict:
     """Score all units and write `out` (one JSON line per unit, sorted by unit id)."""
-    prerender(derived, config, units, workers)
-    local = ConnPerThread(derived)
+    prerender(derived, config, units, workers, control_name)
+    local = ConnPerThread(derived, control_name)
     with ThreadPoolExecutor(workers) as pool:
-        rows = list(pool.map(lambda u: score_unit(client, derived, local.get, config, u), units))
+        rows = list(pool.map(lambda u: score_unit(client, derived, local.get, config, u,
+                                                  control_name=control_name), units))  # fmt: skip
     rows.sort(key=lambda r: r["unit_id"])
     digest = config.digest()
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -237,6 +256,7 @@ def run(
     return {
         "config": config.name,
         "config_digest": digest,
+        "control": control_name,
         "n_units": len(rows),
         "n_requests": len(calls),
         "cost_usd": sum(c["cost_usd"] for c in calls),
@@ -252,17 +272,20 @@ def run(
 
 
 class ConnPerThread:
-    """DuckDB connections are not shared across threads; one per thread, created lazily."""
+    """DuckDB connections are not shared across threads; one per thread, created lazily.
+    With a control, the spec tables are served substituted (`control.apply_views`)."""
 
-    def __init__(self, derived: Path):
-        import threading
-
+    def __init__(self, derived: Path, control_name: str | None = None):
         self.derived = derived
+        self.control_name = control_name
         self._local = threading.local()
 
     def get(self):
         if not hasattr(self._local, "con"):
             con = connect(self.derived)
             register_views(con, self.derived)
+            if self.control_name:
+                spec = control.load_spec(_root(self.derived), self.control_name)
+                control.apply_views(con, spec.masker())
             self._local.con = con
         return self._local.con

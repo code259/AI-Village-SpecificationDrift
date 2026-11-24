@@ -160,7 +160,8 @@ def snapshot(paths: Paths) -> dict[str, list[float]]:
 
 def integrity_problems(paths: ExperimentPaths) -> list[str]:
     """Derived data unchanged since the baseline snapshot, and git changes only in the
-    experiment's label, batch and verify directories or its run log."""
+    experiment's output directories (units, batches, verify, results, run logs, candidate
+    sets, status, controls)."""
     base_file = paths.exp / "integrity_baseline.json"
     if not base_file.exists():
         write_json(base_file, snapshot(paths))
@@ -170,7 +171,17 @@ def integrity_problems(paths: ExperimentPaths) -> list[str]:
     problems += [f"derived file missing: {k}" for k in base.keys() - now.keys()]
     allowed = tuple(
         str((paths.exp / d).relative_to(paths.root))
-        for d in ("units", "batches", "verify", "results", "runs.jsonl", "integrity_baseline.json")
+        for d in (
+            "units",
+            "batches",
+            "verify",
+            "results",
+            "runs",
+            "candidates",
+            "status.json",
+            "controls",
+            "integrity_baseline.json",
+        )
     )
     status = subprocess.run(
         ["git", "status", "--porcelain", "--untracked-files=all"],

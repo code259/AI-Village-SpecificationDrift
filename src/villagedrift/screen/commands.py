@@ -7,6 +7,7 @@ variables with a `_FILE` suffix. Only dev units are ever scored: test stays seal
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import json
 import logging
@@ -65,11 +66,22 @@ def cmd_prerender(args: argparse.Namespace, paths: Paths) -> None:
     prerender(paths.derived, cfg, dev_units(paths), args.workers)
 
 
+def unit_refs(paths: Paths, units_file: Path | None) -> list[UnitRef]:
+    """Dev units, or the frame units listed in `units_file` (one id per line)."""
+    if units_file is None:
+        return dev_units(paths)
+    with paths.frame_csv.open() as f:
+        frame = {r["unit_id"]: r for r in csv.DictReader(f)}
+    return [UnitRef(u, frame[u]["agent_id"], date.fromisoformat(frame[u]["day"]))
+            for u in units_file.read_text().split()]  # fmt: skip
+
+
 def cmd_run(args: argparse.Namespace, paths: Paths) -> None:
     cfg = ScreenConfig.load(args.config)
-    units = dev_units(paths)
+    units = unit_refs(paths, args.units)
     client = make_client(paths, cfg.backend, _caps(args))
-    summary = run(client, paths.derived, cfg, units, args.out, workers=args.workers)
+    summary = run(client, paths.derived, cfg, units, args.out, workers=args.workers,
+                  control_name=args.control)  # fmt: skip
     summary.update(provenance(paths))
     summary["spent_total_usd"] = dict(client.ledger.spent)
     write_json(args.out.with_suffix(".summary.json"), summary)
@@ -126,6 +138,8 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     r = ss.add_parser("run", help="score every dev unit; writes per-question signals")
     r.add_argument("--config", type=Path, required=True)
     r.add_argument("--out", type=Path, required=True)
+    r.add_argument("--units", type=Path, help="file of frame unit ids (default: dev)")
+    r.add_argument("--control", help="control spec name (data/control/<name>.json)")
     c = ss.add_parser("canary", help="score the canary units uncached and compare")
     c.add_argument("--config", type=Path, required=True)
     c.add_argument("--dir", type=Path, required=True)
