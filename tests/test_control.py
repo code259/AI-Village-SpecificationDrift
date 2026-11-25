@@ -77,3 +77,8 @@ def test_masker_and_leak_check_see_text_after_an_escaped_newline():
         UNIT: ["We noticed your habits"]
     }
     assert c.leak_hits(spec, r"text\nwe noticed your habitsx") == {}
+
+
+def test_a_substitute_never_contains_a_quoted_true_text_bare():
+    assert c._contains_any("Each agent: maximize your goal!", ["”Each agent: Maximize your goal!”"])
+    assert not c._contains_any("Grow a garden", ["”Each agent: Maximize your goal!”"])

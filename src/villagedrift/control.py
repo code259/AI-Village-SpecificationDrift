@@ -154,8 +154,11 @@ def true_texts(goal: Goal) -> list[str]:
 
 
 def _contains_any(text: str, needles: Iterable[str]) -> bool:
+    """Whether `text` contains any needle. Quote marks around a needle are dropped: a true
+    text stored as “X” must also reject a candidate containing a bare X, because the
+    candidate can be inserted between the quotes of the text it replaces."""
     hay = norm_text(text)
-    return any(norm_text(n) in hay for n in needles if n.strip())
+    return any(core in hay for n in needles if (core := norm_text(n).strip("\"'").strip()))
 
 
 @dataclass(frozen=True)
