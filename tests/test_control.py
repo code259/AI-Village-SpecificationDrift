@@ -64,3 +64,16 @@ def test_leak_check_finds_true_text():
     spec = c.ControlSpec("x", "removed", [UNIT], {}, {UNIT: ["Maximize your Mana"]}, {})
     assert c.leak_hits(spec, "log: maximize  your MANA today") == {UNIT: ["Maximize your Mana"]}
     assert c.leak_hits(spec, "log: maximize your manager") == {}
+
+
+def test_masker_and_leak_check_see_text_after_an_escaped_newline():
+    m = c.Masker({"We noticed your habits": "Grow a garden"})
+    assert (
+        m(r'"content": "Hi.\n\nWe noticed your habits."') == r'"content": "Hi.\n\nGrow a garden."'
+    )
+    assert m(r"We\nnoticed your habits") == "Grow a garden"
+    spec = c.ControlSpec("x", "removed", [UNIT], {}, {UNIT: ["We noticed your habits"]}, {})
+    assert c.leak_hits(spec, r"text\n\nwe noticed your habits") == {
+        UNIT: ["We noticed your habits"]
+    }
+    assert c.leak_hits(spec, r"text\nwe noticed your habitsx") == {}
