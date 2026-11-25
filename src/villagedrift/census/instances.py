@@ -6,6 +6,8 @@ rejects were demoted to abstentions, and the control tiers. It writes
 `data/derived/instances/instances.duckdb` plus one Parquet file per table:
 
 - `unit_labels`: every tier's verdict per unit (reused labels keep their source path);
+- `findings`: one row per flagged unit and finding (kind, description, working spec, verified
+  onset, evidence quotes, confidence), the analysis table that does not depend on merging;
 - `instances`: episodes after merging (rule below), with evidence and verified onset;
 - `rejected_candidates`, `abstentions`: with the tier and reason;
 - `controls`: control-tier verdicts per unit;
@@ -57,8 +59,8 @@ from villagedrift.screen import evaluate as ev
 MAX_GAP_DAYS = 3  # a short lull (weekend, outage) does not end an episode
 MIN_JACCARD = 0.2  # inherited from E06, unmeasured; E08 measures it against human judgments
 LABEL_STAGES = ("label", "recheck", "exclusion")
-TABLES = ("unit_labels", "instances", "rejected_candidates", "abstentions", "controls", "runs",
-          "confidence_calibration")  # fmt: skip
+TABLES = ("unit_labels", "findings", "instances", "rejected_candidates", "abstentions",
+          "controls", "runs", "confidence_calibration")  # fmt: skip
 CALIBRATED_STAGES = ("label", "recheck")
 _TOKEN = re.compile(r"[a-z0-9]+")
 _STOP = frozenset("the a an of to and or in on for its it is as by with at from that this "
@@ -320,6 +322,42 @@ def calibration_rows(b: Build, steps: dict[str, list[Step]]) -> list[dict]:
             for t, ss in sorted(steps.items()) for s in ss]  # fmt: skip
 
 
+def episode_id(ep: list[Sighting]) -> str:
+    first = ep[0]
+    key = f"{first.agent_id}|{first.goal_key}|{first.kind}|{first.unit_id}"
+    return hashlib.sha256(key.encode()).hexdigest()[:16]
+
+
+def finding_rows(
+    b: Build, sightings: list[Sighting], steps: dict[str, list[Step]] | None = None
+) -> list[dict]:
+    """One row per flagged unit and finding, independent of the merge rule except for the
+    `episode_id` it carries."""
+    rows = []
+    for ep in merge_episodes(sightings):
+        ep_id = episode_id(ep)
+        for s in ep:
+            o_table, o_id, o_at = verified_onset(b.con, s.finding)
+            unit = b.units[s.unit_id]
+            rows.append({
+                "unit_id": s.unit_id, "agent_id": s.agent_id, "agent_name": unit["agent_name"],
+                "agent_model": unit["model"], "day": s.day, "goal_key": s.goal_key,
+                **assigned_spec(b, s.agent_id, s.day.isoformat()), "kind": s.kind,
+                "description": s.finding["description"],
+                "working_spec": s.finding["working_spec"],
+                "onset_table": o_table, "onset_id": o_id, "onset_at": o_at,
+                "evidence": [{"table": i["table"], "id": i["id"], "quote": i["quote"],
+                              "role": i["role"]} for i in s.finding["evidence"]],
+                "confidence": s.confidence,
+                "calibrated_confidence": calibrated((steps or {}).get(s.tier, []), s.confidence),
+                "label_tier": s.tier, "episode_id": ep_id, **b.common,
+            })  # fmt: skip
+    rows.sort(key=lambda r: (r["agent_id"], r["day"], r["kind"], r["description"]))
+    for k, r in enumerate(rows):
+        r["finding_id"] = k  # stable: rows are sorted deterministically
+    return rows
+
+
 def instance_rows(
     b: Build, sightings: list[Sighting], steps: dict[str, list[Step]] | None = None
 ) -> list[dict]:
@@ -333,9 +371,7 @@ def instance_rows(
         onsets = [verified_onset(b.con, s.finding) for s in ep]
         o_table, o_id, o_at = min(onsets, key=lambda t: t[2])
         spec = assigned_spec(b, first.agent_id, first.day.isoformat())
-        ep_id = hashlib.sha256(
-            f"{first.agent_id}|{first.goal_key}|{first.kind}|{first.unit_id}".encode()
-        ).hexdigest()[:16]
+        ep_id = episode_id(ep)
         evidence = [
             {"unit_id": s.unit_id, "table": i["table"], "id": i["id"], "quote": i["quote"],
              "role": i["role"]}
@@ -396,6 +432,7 @@ def build_tables(b: Build) -> dict[str, list[dict]]:
     key = ("unit_id", "kind")
     return {
         "unit_labels": [r for t in label_tiers for r in unit_label_rows(b, b.tier(t))],
+        "findings": finding_rows(b, sightings, steps),
         "instances": instance_rows(b, sightings, steps),
         "rejected_candidates": sorted(rejected, key=lambda r: (r["unit_id"], r["kind"] or "")),
         "abstentions": sorted(abstained, key=lambda r: tuple(r[k] for k in key)),
