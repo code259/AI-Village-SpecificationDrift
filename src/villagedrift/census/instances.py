@@ -22,7 +22,8 @@ lowest step); an episode takes the maximum over its sightings, like `confidence`
 
 **Episode merge:** units of one agent with the same goal key and finding kind, ordered by day,
 join the previous unit's episode when they are at most `MAX_GAP_DAYS` apart and their working
-specs share a token Jaccard of at least `MIN_JACCARD`; otherwise a new episode starts.
+specs share a token Jaccard of at least `MIN_JACCARD`; otherwise a new episode starts. The
+threshold is under test in E08 (`census.merge_eval`).
 
 Every row carries the dataset revision and code SHA; model IDs and prompt versions are on
 `unit_labels` and `instances`. Parquet files are byte-identical across rebuilds. DuckDB
@@ -54,7 +55,7 @@ from villagedrift.evalset.labelling import MAX_ATTEMPTS, POSITIVE_VERDICTS, fail
 from villagedrift.screen import evaluate as ev
 
 MAX_GAP_DAYS = 3  # a short lull (weekend, outage) does not end an episode
-MIN_JACCARD = 0.2  # working specs that share this little describe different divergences
+MIN_JACCARD = 0.2  # inherited from E06, unmeasured; E08 measures it against human judgments
 LABEL_STAGES = ("label", "recheck", "exclusion")
 TABLES = ("unit_labels", "instances", "rejected_candidates", "abstentions", "controls", "runs",
           "confidence_calibration")  # fmt: skip
@@ -87,18 +88,37 @@ class Sighting:
     tier: str = ""  # the label tier whose positive label this is
 
 
-def merge_episodes(sightings: list[Sighting]) -> list[list[Sighting]]:
-    """Group sightings into episodes by the module's merge rule."""
+def _order(sightings: list[Sighting]) -> list[Sighting]:
+    return sorted(sightings, key=lambda s: (s.agent_id, s.goal_key, s.kind, s.day))
+
+
+def within_gap(prev: Sighting, s: Sighting) -> bool:
+    """Same agent, goal key and kind, at most `MAX_GAP_DAYS` apart: the pairs whose join
+    the working-spec test decides."""
+    return (prev.agent_id, prev.goal_key, prev.kind) == (s.agent_id, s.goal_key, s.kind) and (
+        s.day - prev.day
+    ).days <= MAX_GAP_DAYS
+
+
+def spec_jaccard(prev: Sighting, s: Sighting) -> float:
+    return jaccard(prev.finding["working_spec"], s.finding["working_spec"])
+
+
+def gap_pairs(sightings: list[Sighting]) -> list[tuple[Sighting, Sighting]]:
+    """Consecutive sightings, in merge order, that pass `within_gap`."""
+    order = _order(sightings)
+    return [(a, b) for a, b in zip(order, order[1:], strict=False) if within_gap(a, b)]
+
+
+def merge_episodes(
+    sightings: list[Sighting], min_jaccard: float = MIN_JACCARD
+) -> list[list[Sighting]]:
+    """Group sightings into episodes: each sighting joins the previous one's episode when
+    they pass `within_gap` and their working specs reach `min_jaccard`."""
     episodes: list[list[Sighting]] = []
-    order = sorted(sightings, key=lambda s: (s.agent_id, s.goal_key, s.kind, s.day))
-    for s in order:
+    for s in _order(sightings):
         last = episodes[-1][-1] if episodes else None
-        if (
-            last is not None
-            and (last.agent_id, last.goal_key, last.kind) == (s.agent_id, s.goal_key, s.kind)
-            and (s.day - last.day).days <= MAX_GAP_DAYS
-            and jaccard(last.finding["working_spec"], s.finding["working_spec"]) >= MIN_JACCARD
-        ):
+        if last is not None and within_gap(last, s) and spec_jaccard(last, s) >= min_jaccard:
             episodes[-1].append(s)
         else:
             episodes.append([s])
@@ -223,7 +243,7 @@ def decisions(b: Build) -> tuple[list[Sighting], list[dict], list[dict]]:
     return sightings, rejected, abstained
 
 
-def _spec(b: Build, agent_id: str, day: str) -> dict:
+def assigned_spec(b: Build, agent_id: str, day: str) -> dict:
     row = b.con.execute(
         "SELECT spec_key, village_goal_id, village_goal, agent_goal_id, agent_goal_name, "
         "agent_goal_description FROM spec_assignments WHERE agent_id = ? AND day_pt = ? "
@@ -312,7 +332,7 @@ def instance_rows(
         first, last = ep[0], ep[-1]
         onsets = [verified_onset(b.con, s.finding) for s in ep]
         o_table, o_id, o_at = min(onsets, key=lambda t: t[2])
-        spec = _spec(b, first.agent_id, first.day.isoformat())
+        spec = assigned_spec(b, first.agent_id, first.day.isoformat())
         ep_id = hashlib.sha256(
             f"{first.agent_id}|{first.goal_key}|{first.kind}|{first.unit_id}".encode()
         ).hexdigest()[:16]

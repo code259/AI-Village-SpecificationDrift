@@ -303,7 +303,8 @@ def funnel_report(ctx: Context, stages: dict) -> dict:
     )["units"]
     final = after_recheck(sol, recheck)
     db = ctx.paths.root / "data" / "derived" / "instances" / "instances.parquet"
-    episodes = _episode_counts(db) if db.exists() else None
+    positives = {u for u, v in final.items() if is_pos(v)}
+    episodes = _episode_counts(db, positives) if db.exists() else None
     return {
         "frame": len(ctx.units),
         "sol_labelled": len(sol),
@@ -318,10 +319,15 @@ def funnel_report(ctx: Context, stages: dict) -> dict:
     }
 
 
-def _episode_counts(db: Path) -> dict:
-    rows = pq.read_table(db, columns=["kind", "n_units"]).to_pylist()
+def _episode_counts(db: Path, positives: set[str]) -> dict | None:
+    """Episode counts, or None when the database was not built from these labels (its
+    episodes do not cover exactly the final positive units): run `census build-db` first."""
+    rows = pq.read_table(db, columns=["kind", "n_units", "unit_ids"]).to_pylist()
+    if {u for r in rows for u in r["unit_ids"]} != positives:
+        return None
     return {"total": len(rows), "by_kind": dict(Counter(r["kind"] for r in rows)),
-            "units_in_episodes": sum(r["n_units"] for r in rows)}  # fmt: skip
+            "units_in_episodes": len(positives),
+            "sightings": sum(r["n_units"] for r in rows)}  # fmt: skip
 
 
 PARTS = {"pilot": pilot_report, "controls": controls_report, "funnel": funnel_report}
