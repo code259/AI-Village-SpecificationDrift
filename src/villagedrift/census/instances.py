@@ -39,7 +39,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import duckdb
@@ -51,9 +51,10 @@ from villagedrift.census.dispatch import read_runs, run_minutes
 from villagedrift.census.exclusions import final_kinds
 from villagedrift.census.runs import ExperimentPaths
 from villagedrift.census.units import flagged_positives, label_file, tier_entries
-from villagedrift.census.verify import verified_onset
+from villagedrift.census.verify import earliest_onset, onset_refs
 from villagedrift.db import git_sha
 from villagedrift.evalset.labelling import MAX_ATTEMPTS, POSITIVE_VERDICTS, failed_attempts
+from villagedrift.records import record_times
 from villagedrift.screen import evaluate as ev
 
 MAX_GAP_DAYS = 3  # a short lull (weekend, outage) does not end an episode
@@ -328,8 +329,16 @@ def episode_id(ep: list[Sighting]) -> str:
     return hashlib.sha256(key.encode()).hexdigest()[:16]
 
 
+Times = dict[tuple[str, str], datetime | None]
+
+
+def sighting_times(b: Build, sightings: list[Sighting]) -> Times:
+    """Record times for every onset candidate of every sighting, fetched in one batch."""
+    return record_times(b.con, (r for s in sightings for r in onset_refs(s.finding)))
+
+
 def finding_rows(
-    b: Build, sightings: list[Sighting], steps: dict[str, list[Step]] | None = None
+    b: Build, sightings: list[Sighting], times: Times, steps: dict[str, list[Step]] | None = None
 ) -> list[dict]:
     """One row per flagged unit and finding, independent of the merge rule except for the
     `episode_id` it carries."""
@@ -337,7 +346,7 @@ def finding_rows(
     for ep in merge_episodes(sightings):
         ep_id = episode_id(ep)
         for s in ep:
-            o_table, o_id, o_at = verified_onset(b.con, s.finding)
+            o_table, o_id, o_at = earliest_onset(s.finding, times)
             unit = b.units[s.unit_id]
             rows.append({
                 "unit_id": s.unit_id, "agent_id": s.agent_id, "agent_name": unit["agent_name"],
@@ -359,7 +368,7 @@ def finding_rows(
 
 
 def instance_rows(
-    b: Build, sightings: list[Sighting], steps: dict[str, list[Step]] | None = None
+    b: Build, sightings: list[Sighting], times: Times, steps: dict[str, list[Step]] | None = None
 ) -> list[dict]:
     models = {stage: b.tier(name).model for stage, name in b.stages.items()
               if stage in LABEL_STAGES}  # fmt: skip
@@ -368,7 +377,7 @@ def instance_rows(
     rows = []
     for ep in merge_episodes(sightings):
         first, last = ep[0], ep[-1]
-        onsets = [verified_onset(b.con, s.finding) for s in ep]
+        onsets = [earliest_onset(s.finding, times) for s in ep]
         o_table, o_id, o_at = min(onsets, key=lambda t: t[2])
         spec = assigned_spec(b, first.agent_id, first.day.isoformat())
         ep_id = episode_id(ep)
@@ -429,11 +438,12 @@ def build_tables(b: Build) -> dict[str, list[dict]]:
     label_tiers = [b.stages[s] for s in LABEL_STAGES if s in b.stages]
     sightings, rejected, abstained = decisions(b)
     steps = calibration_steps(b)
+    times = sighting_times(b, sightings)
     key = ("unit_id", "kind")
     return {
         "unit_labels": [r for t in label_tiers for r in unit_label_rows(b, b.tier(t))],
-        "findings": finding_rows(b, sightings, steps),
-        "instances": instance_rows(b, sightings, steps),
+        "findings": finding_rows(b, sightings, times, steps),
+        "instances": instance_rows(b, sightings, times, steps),
         "rejected_candidates": sorted(rejected, key=lambda r: (r["unit_id"], r["kind"] or "")),
         "abstentions": sorted(abstained, key=lambda r: tuple(r[k] for k in key)),
         "controls": control_rows(b),
