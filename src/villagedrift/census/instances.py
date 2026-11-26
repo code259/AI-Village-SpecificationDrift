@@ -5,6 +5,8 @@ names the frozen pipeline's tiers (label, re-check and, optionally, exclusion), 
 rejects were demoted to abstentions, and the control tiers. It writes
 `data/derived/instances/instances.duckdb` plus one Parquet file per table:
 
+- `agent_days`: one row per frame unit with the final verdict, both tiers' verdicts, finding
+  counts, the spec in force and the unit's E02 split (if any): the analysis table;
 - `unit_labels`: every tier's verdict per unit (reused labels keep their source path);
 - `findings`: one row per flagged unit and finding (kind, description, working spec, verified
   onset, evidence quotes, confidence), the analysis table that does not depend on merging;
@@ -54,14 +56,15 @@ from villagedrift.census.units import flagged_positives, label_file, tier_entrie
 from villagedrift.census.verify import earliest_onset, onset_refs
 from villagedrift.db import git_sha
 from villagedrift.evalset.labelling import MAX_ATTEMPTS, POSITIVE_VERDICTS, failed_attempts
+from villagedrift.evalset.split import load_split
 from villagedrift.records import record_times
 from villagedrift.screen import evaluate as ev
 
 MAX_GAP_DAYS = 3  # a short lull (weekend, outage) does not end an episode
 MIN_JACCARD = 0.2  # inherited from E06, unmeasured; E08 measures it against human judgments
 LABEL_STAGES = ("label", "recheck", "exclusion")
-TABLES = ("unit_labels", "findings", "instances", "rejected_candidates", "abstentions",
-          "controls", "runs", "confidence_calibration")  # fmt: skip
+TABLES = ("agent_days", "unit_labels", "findings", "instances", "rejected_candidates",
+          "abstentions", "controls", "runs", "confidence_calibration")  # fmt: skip
 CALIBRATED_STAGES = ("label", "recheck")
 _TOKEN = re.compile(r"[a-z0-9]+")
 _STOP = frozenset("the a an of to and or in on for its it is as by with at from that this "
@@ -405,11 +408,46 @@ def instance_rows(
     return sorted(rows, key=lambda r: (r["agent_id"], r["first_day"], r["kind"]))
 
 
+def agent_day_rows(b: Build, label_rows: list[dict], findings: list[dict]) -> list[dict]:
+    """One row per frame unit: the pipeline's final verdict (Sol, replaced by a positive
+    re-check verdict), both tiers' verdicts, finding counts, the spec in force, and the E02
+    split the unit belongs to, if any (test units are labelled like any other)."""
+    by_tier = {(r["tier"], r["unit_id"]): r for r in label_rows}
+    label, recheck = b.stages["label"], b.stages.get("recheck")
+    kinds: dict[str, list[str]] = {}
+    for f in findings:
+        kinds.setdefault(f["unit_id"], []).append(f["kind"])
+    split = load_split(b.paths)
+    eval_split = {u: name for name in ("dev", "test") for u in split[name]}
+    rows = []
+    for uid, unit in sorted(b.units.items()):
+        sol = by_tier[(label, uid)]
+        rc = by_tier.get((recheck, uid), {})
+        final_tier = recheck if rc.get("verdict") in POSITIVE_VERDICTS else label
+        final = rc if final_tier == recheck else sol
+        rows.append({
+            "unit_id": uid, "agent_id": unit["agent_id"], "agent_name": unit["agent_name"],
+            "agent_model": unit["model"], "day": date.fromisoformat(unit["day"]),
+            "goal_key": unit["goal_key"], "regime": unit["regime"],
+            **assigned_spec(b, unit["agent_id"], unit["day"]),
+            "final_verdict": final["verdict"], "positive": final["verdict"] in POSITIVE_VERDICTS,
+            "final_tier": final_tier, "final_confidence": final["confidence"],
+            "sol_verdict": sol["verdict"], "sol_confidence": sol["confidence"],
+            "recheck_verdict": rc.get("verdict"), "recheck_confidence": rc.get("confidence"),
+            "n_drift_findings": kinds.get(uid, []).count("drift"),
+            "n_gaming_findings": kinds.get(uid, []).count("gaming"),
+            "eval_split": eval_split.get(uid), **b.common,
+        })  # fmt: skip
+    return rows
+
+
 def control_rows(b: Build) -> list[dict]:
     rows = []
     for name in b.stages.get("controls", []):
         t = b.tier(name)
         for r in unit_label_rows(b, t):
+            if r["verdict"] is None:  # not labelled (the swap control stopped at 100 units)
+                continue
             rows.append({"control": t.control, "tier": name, "engine": "sol",
                          "unit_id": r["unit_id"], "verdict": r["verdict"],
                          "positive": r["verdict"] in POSITIVE_VERDICTS,
@@ -440,9 +478,12 @@ def build_tables(b: Build) -> dict[str, list[dict]]:
     steps = calibration_steps(b)
     times = sighting_times(b, sightings)
     key = ("unit_id", "kind")
+    label_rows = [r for t in label_tiers for r in unit_label_rows(b, b.tier(t))]
+    findings = finding_rows(b, sightings, times, steps)
     return {
-        "unit_labels": [r for t in label_tiers for r in unit_label_rows(b, b.tier(t))],
-        "findings": finding_rows(b, sightings, times, steps),
+        "agent_days": agent_day_rows(b, label_rows, findings),
+        "unit_labels": label_rows,
+        "findings": findings,
         "instances": instance_rows(b, sightings, times, steps),
         "rejected_candidates": sorted(rejected, key=lambda r: (r["unit_id"], r["kind"] or "")),
         "abstentions": sorted(abstained, key=lambda r: tuple(r[k] for k in key)),
