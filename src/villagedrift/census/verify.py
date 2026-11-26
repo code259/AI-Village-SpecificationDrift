@@ -26,7 +26,7 @@ from villagedrift.evalset.verify import (
     schema_errors,
     verify_label,
 )
-from villagedrift.records import fetch_record
+from villagedrift.records import record_times
 
 SPEC_START_SQL = """
     SELECT min(a.valid_from) FROM spec_assignments a
@@ -109,16 +109,23 @@ def _finding_errors(
     return errs
 
 
-def verified_onset(con: duckdb.DuckDBPyConnection, finding: dict) -> tuple[str, str, datetime]:
-    """(table, id, time) of the earliest of the onset reference and the owned chain items."""
+def onset_refs(finding: dict) -> list[tuple[str, str]]:
+    """The onset reference and the owned chain items: the candidates for the onset."""
     refs = [finding["onset"], *[i for i in finding["evidence"] if i["role"] in OWNED_ROLES]]
-    timed = []
-    for ref in refs:
-        rec = fetch_record(con, ref["table"], ref["id"])
-        if rec and rec.at:
-            timed.append((rec.at, ref["table"], ref["id"]))
+    return [(r["table"], r["id"]) for r in refs]
+
+
+def earliest_onset(
+    finding: dict, times: dict[tuple[str, str], datetime | None]
+) -> tuple[str, str, datetime]:
+    """(table, id, time) of the earliest timed candidate, from `record_times` output."""
+    timed = [(at, t, rid) for t, rid in onset_refs(finding) if (at := times.get((t, rid)))]
     at, table, rid = min(timed)
     return table, rid, at
+
+
+def verified_onset(con: duckdb.DuckDBPyConnection, finding: dict) -> tuple[str, str, datetime]:
+    return earliest_onset(finding, record_times(con, onset_refs(finding)))
 
 
 def exclusion_errors(

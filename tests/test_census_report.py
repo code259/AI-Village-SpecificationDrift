@@ -1,5 +1,7 @@
 """E07 report statistics, the GLiDE partition and the calibrated confidence."""
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from villagedrift.census import controls
@@ -61,3 +63,11 @@ def test_calibrated_takes_the_step_at_or_below():
     assert i.calibrated(steps, 0.7) == steps[0].precision
     assert i.calibrated(steps, 0.1) == steps[0].precision
     assert i.calibrated([], 0.9) is None
+
+
+def test_episode_counts_reject_a_database_built_from_other_labels(tmp_path):
+    db = tmp_path / "instances.parquet"
+    rows = [{"kind": "drift", "n_units": 2, "unit_ids": ["u1", "u2"]}]
+    pq.write_table(pa.Table.from_pylist(rows), db)
+    assert r._episode_counts(db, {"u1", "u2", "u3"}) is None
+    assert r._episode_counts(db, {"u1", "u2"})["total"] == 1

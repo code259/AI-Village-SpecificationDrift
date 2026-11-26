@@ -48,3 +48,15 @@ def test_write_db_is_byte_stable_for_parquet_and_equal_in_content(tmp_path):
         ]
         assert con.execute("SELECT count(*) FROM controls").fetchone() == (0,)
         con.close()
+
+
+def test_gap_pairs_are_the_pairs_the_text_test_decides():
+    s = [
+        sighting("u1", 1, "alpha beta"),
+        sighting("u2", 3, "gamma delta"),
+        sighting("u3", 10, "gamma delta"),  # gap > 3 days
+        sighting("u4", 4, "alpha", kind="gaming"),
+    ]
+    assert [(a.unit_id, b.unit_id) for a, b in i.gap_pairs(s)] == [("u1", "u2")]
+    assert len(i.merge_episodes(s)) == 4
+    assert len(i.merge_episodes(s, min_jaccard=0.0)) == 3

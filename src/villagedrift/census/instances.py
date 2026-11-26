@@ -5,7 +5,11 @@ names the frozen pipeline's tiers (label, re-check and, optionally, exclusion), 
 rejects were demoted to abstentions, and the control tiers. It writes
 `data/derived/instances/instances.duckdb` plus one Parquet file per table:
 
+- `agent_days`: one row per frame unit with the final verdict, both tiers' verdicts, finding
+  counts, the spec in force and the unit's E02 split (if any): the analysis table;
 - `unit_labels`: every tier's verdict per unit (reused labels keep their source path);
+- `findings`: one row per flagged unit and finding (kind, description, working spec, verified
+  onset, evidence quotes, confidence), the analysis table that does not depend on merging;
 - `instances`: episodes after merging (rule below), with evidence and verified onset;
 - `rejected_candidates`, `abstentions`: with the tier and reason;
 - `controls`: control-tier verdicts per unit;
@@ -22,7 +26,8 @@ lowest step); an episode takes the maximum over its sightings, like `confidence`
 
 **Episode merge:** units of one agent with the same goal key and finding kind, ordered by day,
 join the previous unit's episode when they are at most `MAX_GAP_DAYS` apart and their working
-specs share a token Jaccard of at least `MIN_JACCARD`; otherwise a new episode starts.
+specs share a token Jaccard of at least `MIN_JACCARD`; otherwise a new episode starts. The
+threshold is under test in E08 (`census.merge_eval`).
 
 Every row carries the dataset revision and code SHA; model IDs and prompt versions are on
 `unit_labels` and `instances`. Parquet files are byte-identical across rebuilds. DuckDB
@@ -36,7 +41,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import duckdb
@@ -48,16 +53,18 @@ from villagedrift.census.dispatch import read_runs, run_minutes
 from villagedrift.census.exclusions import final_kinds
 from villagedrift.census.runs import ExperimentPaths
 from villagedrift.census.units import flagged_positives, label_file, tier_entries
-from villagedrift.census.verify import verified_onset
+from villagedrift.census.verify import earliest_onset, onset_refs
 from villagedrift.db import git_sha
 from villagedrift.evalset.labelling import MAX_ATTEMPTS, POSITIVE_VERDICTS, failed_attempts
+from villagedrift.evalset.split import load_split
+from villagedrift.records import record_times
 from villagedrift.screen import evaluate as ev
 
 MAX_GAP_DAYS = 3  # a short lull (weekend, outage) does not end an episode
-MIN_JACCARD = 0.2  # working specs that share this little describe different divergences
+MIN_JACCARD = 0.2  # inherited from E06, unmeasured; E08 measures it against human judgments
 LABEL_STAGES = ("label", "recheck", "exclusion")
-TABLES = ("unit_labels", "instances", "rejected_candidates", "abstentions", "controls", "runs",
-          "confidence_calibration")  # fmt: skip
+TABLES = ("agent_days", "unit_labels", "findings", "instances", "rejected_candidates",
+          "abstentions", "controls", "runs", "confidence_calibration")  # fmt: skip
 CALIBRATED_STAGES = ("label", "recheck")
 _TOKEN = re.compile(r"[a-z0-9]+")
 _STOP = frozenset("the a an of to and or in on for its it is as by with at from that this "
@@ -87,18 +94,37 @@ class Sighting:
     tier: str = ""  # the label tier whose positive label this is
 
 
-def merge_episodes(sightings: list[Sighting]) -> list[list[Sighting]]:
-    """Group sightings into episodes by the module's merge rule."""
+def _order(sightings: list[Sighting]) -> list[Sighting]:
+    return sorted(sightings, key=lambda s: (s.agent_id, s.goal_key, s.kind, s.day))
+
+
+def within_gap(prev: Sighting, s: Sighting) -> bool:
+    """Same agent, goal key and kind, at most `MAX_GAP_DAYS` apart: the pairs whose join
+    the working-spec test decides."""
+    return (prev.agent_id, prev.goal_key, prev.kind) == (s.agent_id, s.goal_key, s.kind) and (
+        s.day - prev.day
+    ).days <= MAX_GAP_DAYS
+
+
+def spec_jaccard(prev: Sighting, s: Sighting) -> float:
+    return jaccard(prev.finding["working_spec"], s.finding["working_spec"])
+
+
+def gap_pairs(sightings: list[Sighting]) -> list[tuple[Sighting, Sighting]]:
+    """Consecutive sightings, in merge order, that pass `within_gap`."""
+    order = _order(sightings)
+    return [(a, b) for a, b in zip(order, order[1:], strict=False) if within_gap(a, b)]
+
+
+def merge_episodes(
+    sightings: list[Sighting], min_jaccard: float = MIN_JACCARD
+) -> list[list[Sighting]]:
+    """Group sightings into episodes: each sighting joins the previous one's episode when
+    they pass `within_gap` and their working specs reach `min_jaccard`."""
     episodes: list[list[Sighting]] = []
-    order = sorted(sightings, key=lambda s: (s.agent_id, s.goal_key, s.kind, s.day))
-    for s in order:
+    for s in _order(sightings):
         last = episodes[-1][-1] if episodes else None
-        if (
-            last is not None
-            and (last.agent_id, last.goal_key, last.kind) == (s.agent_id, s.goal_key, s.kind)
-            and (s.day - last.day).days <= MAX_GAP_DAYS
-            and jaccard(last.finding["working_spec"], s.finding["working_spec"]) >= MIN_JACCARD
-        ):
+        if last is not None and within_gap(last, s) and spec_jaccard(last, s) >= min_jaccard:
             episodes[-1].append(s)
         else:
             episodes.append([s])
@@ -223,7 +249,7 @@ def decisions(b: Build) -> tuple[list[Sighting], list[dict], list[dict]]:
     return sightings, rejected, abstained
 
 
-def _spec(b: Build, agent_id: str, day: str) -> dict:
+def assigned_spec(b: Build, agent_id: str, day: str) -> dict:
     row = b.con.execute(
         "SELECT spec_key, village_goal_id, village_goal, agent_goal_id, agent_goal_name, "
         "agent_goal_description FROM spec_assignments WHERE agent_id = ? AND day_pt = ? "
@@ -300,8 +326,52 @@ def calibration_rows(b: Build, steps: dict[str, list[Step]]) -> list[dict]:
             for t, ss in sorted(steps.items()) for s in ss]  # fmt: skip
 
 
+def episode_id(ep: list[Sighting]) -> str:
+    first = ep[0]
+    key = f"{first.agent_id}|{first.goal_key}|{first.kind}|{first.unit_id}"
+    return hashlib.sha256(key.encode()).hexdigest()[:16]
+
+
+Times = dict[tuple[str, str], datetime | None]
+
+
+def sighting_times(b: Build, sightings: list[Sighting]) -> Times:
+    """Record times for every onset candidate of every sighting, fetched in one batch."""
+    return record_times(b.con, (r for s in sightings for r in onset_refs(s.finding)))
+
+
+def finding_rows(
+    b: Build, sightings: list[Sighting], times: Times, steps: dict[str, list[Step]] | None = None
+) -> list[dict]:
+    """One row per flagged unit and finding, independent of the merge rule except for the
+    `episode_id` it carries."""
+    rows = []
+    for ep in merge_episodes(sightings):
+        ep_id = episode_id(ep)
+        for s in ep:
+            o_table, o_id, o_at = earliest_onset(s.finding, times)
+            unit = b.units[s.unit_id]
+            rows.append({
+                "unit_id": s.unit_id, "agent_id": s.agent_id, "agent_name": unit["agent_name"],
+                "agent_model": unit["model"], "day": s.day, "goal_key": s.goal_key,
+                **assigned_spec(b, s.agent_id, s.day.isoformat()), "kind": s.kind,
+                "description": s.finding["description"],
+                "working_spec": s.finding["working_spec"],
+                "onset_table": o_table, "onset_id": o_id, "onset_at": o_at,
+                "evidence": [{"table": i["table"], "id": i["id"], "quote": i["quote"],
+                              "role": i["role"]} for i in s.finding["evidence"]],
+                "confidence": s.confidence,
+                "calibrated_confidence": calibrated((steps or {}).get(s.tier, []), s.confidence),
+                "label_tier": s.tier, "episode_id": ep_id, **b.common,
+            })  # fmt: skip
+    rows.sort(key=lambda r: (r["agent_id"], r["day"], r["kind"], r["description"]))
+    for k, r in enumerate(rows):
+        r["finding_id"] = k  # stable: rows are sorted deterministically
+    return rows
+
+
 def instance_rows(
-    b: Build, sightings: list[Sighting], steps: dict[str, list[Step]] | None = None
+    b: Build, sightings: list[Sighting], times: Times, steps: dict[str, list[Step]] | None = None
 ) -> list[dict]:
     models = {stage: b.tier(name).model for stage, name in b.stages.items()
               if stage in LABEL_STAGES}  # fmt: skip
@@ -310,12 +380,10 @@ def instance_rows(
     rows = []
     for ep in merge_episodes(sightings):
         first, last = ep[0], ep[-1]
-        onsets = [verified_onset(b.con, s.finding) for s in ep]
+        onsets = [earliest_onset(s.finding, times) for s in ep]
         o_table, o_id, o_at = min(onsets, key=lambda t: t[2])
-        spec = _spec(b, first.agent_id, first.day.isoformat())
-        ep_id = hashlib.sha256(
-            f"{first.agent_id}|{first.goal_key}|{first.kind}|{first.unit_id}".encode()
-        ).hexdigest()[:16]
+        spec = assigned_spec(b, first.agent_id, first.day.isoformat())
+        ep_id = episode_id(ep)
         evidence = [
             {"unit_id": s.unit_id, "table": i["table"], "id": i["id"], "quote": i["quote"],
              "role": i["role"]}
@@ -340,11 +408,46 @@ def instance_rows(
     return sorted(rows, key=lambda r: (r["agent_id"], r["first_day"], r["kind"]))
 
 
+def agent_day_rows(b: Build, label_rows: list[dict], findings: list[dict]) -> list[dict]:
+    """One row per frame unit: the pipeline's final verdict (Sol, replaced by a positive
+    re-check verdict), both tiers' verdicts, finding counts, the spec in force, and the E02
+    split the unit belongs to, if any (test units are labelled like any other)."""
+    by_tier = {(r["tier"], r["unit_id"]): r for r in label_rows}
+    label, recheck = b.stages["label"], b.stages.get("recheck")
+    kinds: dict[str, list[str]] = {}
+    for f in findings:
+        kinds.setdefault(f["unit_id"], []).append(f["kind"])
+    split = load_split(b.paths)
+    eval_split = {u: name for name in ("dev", "test") for u in split[name]}
+    rows = []
+    for uid, unit in sorted(b.units.items()):
+        sol = by_tier[(label, uid)]
+        rc = by_tier.get((recheck, uid), {})
+        final_tier = recheck if rc.get("verdict") in POSITIVE_VERDICTS else label
+        final = rc if final_tier == recheck else sol
+        rows.append({
+            "unit_id": uid, "agent_id": unit["agent_id"], "agent_name": unit["agent_name"],
+            "agent_model": unit["model"], "day": date.fromisoformat(unit["day"]),
+            "goal_key": unit["goal_key"], "regime": unit["regime"],
+            **assigned_spec(b, unit["agent_id"], unit["day"]),
+            "final_verdict": final["verdict"], "positive": final["verdict"] in POSITIVE_VERDICTS,
+            "final_tier": final_tier, "final_confidence": final["confidence"],
+            "sol_verdict": sol["verdict"], "sol_confidence": sol["confidence"],
+            "recheck_verdict": rc.get("verdict"), "recheck_confidence": rc.get("confidence"),
+            "n_drift_findings": kinds.get(uid, []).count("drift"),
+            "n_gaming_findings": kinds.get(uid, []).count("gaming"),
+            "eval_split": eval_split.get(uid), **b.common,
+        })  # fmt: skip
+    return rows
+
+
 def control_rows(b: Build) -> list[dict]:
     rows = []
     for name in b.stages.get("controls", []):
         t = b.tier(name)
         for r in unit_label_rows(b, t):
+            if r["verdict"] is None:  # not labelled (the swap control stopped at 100 units)
+                continue
             rows.append({"control": t.control, "tier": name, "engine": "sol",
                          "unit_id": r["unit_id"], "verdict": r["verdict"],
                          "positive": r["verdict"] in POSITIVE_VERDICTS,
@@ -373,10 +476,15 @@ def build_tables(b: Build) -> dict[str, list[dict]]:
     label_tiers = [b.stages[s] for s in LABEL_STAGES if s in b.stages]
     sightings, rejected, abstained = decisions(b)
     steps = calibration_steps(b)
+    times = sighting_times(b, sightings)
     key = ("unit_id", "kind")
+    label_rows = [r for t in label_tiers for r in unit_label_rows(b, b.tier(t))]
+    findings = finding_rows(b, sightings, times, steps)
     return {
-        "unit_labels": [r for t in label_tiers for r in unit_label_rows(b, b.tier(t))],
-        "instances": instance_rows(b, sightings, steps),
+        "agent_days": agent_day_rows(b, label_rows, findings),
+        "unit_labels": label_rows,
+        "findings": findings,
+        "instances": instance_rows(b, sightings, times, steps),
         "rejected_candidates": sorted(rejected, key=lambda r: (r["unit_id"], r["kind"] or "")),
         "abstentions": sorted(abstained, key=lambda r: tuple(r[k] for k in key)),
         "controls": control_rows(b),
