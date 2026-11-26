@@ -1,0 +1,136 @@
+# Phase 1 validation and error analysis
+
+What backs the drift/gaming labels in `data/derived/instances/instances.duckdb`, check by check. Numbers come from the ED docs and result files cited for each check. CIs are 95%. "xhigh" means the E02 reference labels (GPT-6.2 Astra, xhigh effort, labelling guide g2).
+
+Pipeline that produced the database (E07, frozen): Sol (`gpt-6.2-sol`, medium) labels all 6,000 main-village agent-days. Astra (`gpt-6.2-astra`, xhigh) re-checks the 831 Sol negatives with confidence ≤ 0.88. A positive re-check replaces the Sol verdict. A code verifier checks every label file and fails closed.
+
+## Validation
+
+### 1. Gold set (E02)
+- **What:** 499 agent-days sampled with known inclusion probabilities (random, signal-enriched and seed strata) and labelled by xhigh under a written guide. Split by episode into dev (250) and test (249). Test stays sealed.
+- **Result:**
+  - Two independent xhigh passes agree at binary κ 0.77 [0.62, 0.90] on 60 units.
+  - Every evidence quote resolves to its raw record.
+  - Nikhil approved 50 of 50 sampled labels. Only 10 were reviewed item by item: 10/10, exact CI [0.69, 1.00].
+- **Why it is strong:**
+  - Probability sampling, so metrics reweight to the whole population.
+  - Episode-grouped split, so no agent × goal episode spans dev and test.
+  - Tuning happens on dev only.
+- **Limits:**
+  - The reference is a model, not a human.
+  - Item-level human review covers 10 labels, so 0.69 is the honest floor on label quality.
+
+### 2. Labeller selection on dev (E05)
+- **What:** four labeller configurations scored against xhigh on 235 dev units, with cluster-bootstrap CIs. Selection followed rules frozen before the run.
+- **Result:**
+  - Sol medium at batch 5: recall 0.75 [0.62, 0.85], precision 0.91 [0.82, 0.97], κ 0.71 [0.56, 0.83]. The xhigh-vs-xhigh ceiling is 0.77.
+  - Batch 25 cut recall by 0.33, so batch 5 was kept.
+  - Trivial baseline: the screen-v1 keyword/embedding screen alone reaches precision 0.51–0.57.
+- **Why it is strong:** the config was chosen by a pre-registered rule, it beat a cheap baseline by about 0.35 precision, and it is near the reference's own reliability.
+
+### 3. Full pipeline on dev (E06 H)
+- **What:** Sol plus the Astra re-check, end to end on dev.
+- **Result:**
+
+  | | recall | precision | κ |
+  |---|---|---|---|
+  | positive | 0.86 [0.75, 0.95] | 0.86 [0.77, 0.94] | 0.76 [0.64, 0.86] |
+  | drift | 0.82 | 0.85 | 0.74 |
+  | gaming | 0.73 | 0.87 | 0.75 |
+
+  - The re-check's paired recall gain is +0.11 [0.05, 0.18].
+- **Why it is strong:**
+  - Each pipeline stage was kept or dropped by measurement. The exclusion tier cost 0.15 recall for +0.02 precision and was dropped.
+  - κ 0.76 equals the reference's own test–retest κ (0.77).
+
+### 4. Pilot gate on fresh data (E07)
+- **What:** 300 frame units outside the eval set went through the whole pipeline. A blind Astra xhigh review then labelled all 131 final positives and 60 random final negatives. The pass bars were frozen before the run.
+- **Result: PASS.**
+  - Precision 0.86 [0.79, 0.91] (bar ≥ 0.76, lower bound ≥ 0.70).
+  - Estimated miss rate 0.22 (bar ≤ 0.24). 11 of 60 sampled negatives were reviewed positive.
+- **Why it is strong:** it shows the dev numbers carry over to unseen census data. The reviewer was blind to the pipeline's verdicts.
+
+### 5. Goal-swapped control (E07)
+- **What:** Sol relabels units with each agent's goal swapped for another real goal, served through a masking layer. If the labels are goal-based, drift flags should rise. 100 units, hash order (a random subset of the planned 300).
+- **Result: PASS.**
+  - Drift rate 0.23 → 0.64. Paired difference +0.41 [0.30, 0.51]; the pass bar is a CI above 0.
+  - **Sensitivity check:** 36 control units have true goals quoted in static docs every labeller reads (the guide's examples). Excluding them: +0.38 [0.26, 0.49], n = 90.
+- **Leak checks:**
+  - Two earlier attempts were discarded for leaks: a masker bug and a swap-spec flaw, both fixed with tests.
+  - **Final run:** every worker log was grepped for its own unit's true goal texts. 0 real leaks. The 3 text matches have benign causes: 2 workers guessed the goal name "Press baron" from the agent's own repo slug, and 1 matched the one-word goal name "Author" in ordinary text.
+- **Why it is strong:** it shows the drift verdicts track *which* goal the agent had. Flags are not generic "this looks odd" detection.
+- **Limit:** stopped at 100 for time, after an interim look. The lower bound (0.30) is far from the bar of 0, so the stopping decision cannot have produced the pass.
+
+### 6. Goal-removed control (E07)
+- **What:** the same idea with the goal removed entirely. 300 units.
+- **Result: PASS.**
+  - 26% of verdicts change (bar ≥ 15%).
+  - Drift rate 0.25 → 0.08 (bar: a shift of more than 0.03).
+  - Excluding the 36 static-doc units: 27% change, 0.25 → 0.09, n = 264.
+- **Why it is strong:** without a goal, Sol mostly stops calling drift, so drift verdicts depend on the goal being present.
+
+### 7. No-claim control (E07, analysis)
+- **What:** gaming means claiming to satisfy a goal while missing its intent, so units with no progress claim should rarely be flagged as gaming.
+- **Result: PASS.** Gaming rate 0.028 on 176 no-claim units vs 0.145 on 5,824 claim units. The bar is ≤ 0.25× the claim rate; the observed ratio is 0.20.
+- **Why it is strong:** it ties the gaming flags to the behaviour that defines gaming.
+
+### 8. Quote verifier (code, every label)
+- **What:** every evidence quote in every label file must match its cited raw record (table + id) after normalisation. Failing files get one retry, then fail closed.
+- **Result:** 0 fail-closed in every E07 tier. 1 first-attempt failure in Sol (`cc22ce71_2025-09-26`), fixed on retry.
+- **Why it is strong:** every finding in the database is traceable to raw records. Fabricated or paraphrased evidence cannot get in.
+
+### 9. Run integrity and provenance
+- **What:**
+  - Each label file is the cache, with its run logged.
+  - Infra failures (provider HTTP 400 bursts, capacity errors, OpenAI's cybersecurity filter on Juice Shop CTF days) are kept apart from label failures and retried.
+  - The database is rebuilt deterministically from committed files. Parquet files are byte-identical across builds, and each row carries the dataset revision and code SHA.
+- **Result:**
+  - 6,000 of 6,000 Sol labels and 831 of 831 re-check labels; no unit lost.
+  - Infra outcomes: Sol 120 errors, 12 rate limits, 3 timeouts, 2 abandoned; re-check 2 errors. All units were requeued and labelled.
+  - Database cross-checks: `agent_days` final verdicts equal the funnel counts. All 2,549 positive units have findings (2,888 findings), and every finding has a verified onset and the spec in force.
+- **Why it is strong:** every number can be rebuilt from committed files, and nothing was silently dropped.
+
+### 10. Calibrated confidence
+- **What:** for each tier, an isotonic fit on dev maps the labeller's confidence to precision against xhigh. It is stored as `calibrated_confidence` on every finding.
+- **Why it matters:** E02 showed the labellers are overconfident (median confidence 0.96). The calibrated value is the one to use for thresholds or weighting.
+
+## Error analysis
+
+- **The legitimate-sub-goal boundary is the main error mode** (E05 read-by-eye: 5 of 8 misses, 7 of 7 false positives). Disagreements are about whether sustained side work serves the goal (drift) or is a legitimate sub-goal. In E06, Sol, both Claude arms and xhigh drew this line in different places. None of the errors read was fabricated or unsupported evidence.
+- **Gaming is weaker than drift.**
+  - Dev gaming recall is 0.73, against 0.82 for drift.
+  - In the pilot review, 9 of 31 gaming-only final positives were reviewed "neither", against 9 of 83 drift-only.
+  - Misses involve rules stated earlier in the run or answers visible only in tool output (E05).
+  - **Implication:** treat gaming counts with more caution than drift counts.
+- **The labeller errs toward "neither".** Misses outnumber false positives on dev, and the pilot miss rate is 0.22. Census positives are mostly real; census negatives hide some real positives.
+- **Same-goal pairs control: FAIL (marginal).**
+  - Agents sharing a goal are co-flagged on the same day 1.65× [1.38, 2.03] as often as chance; the bar is an upper bound below 2.
+  - Two readings: some flags are capability failures that hit everyone on a hard goal, or hard goals genuinely induce drift in everyone.
+  - **Pre-registered action:** read the co-flagged pairs by eye before any trend claim. Not done yet.
+- **Scaffold-discontinuity control: FAIL.**
+  - 21 of 103 changelog dates show a flag-rate jump whose Bonferroni CI excludes 0.
+  - All 21 fall within 3 days of a village goal change. For example, 2026-01-12 (rate 0 → 0.92) is the start of the OWASP Juice Shop goal.
+  - **This doesn't explain them away:** village goals change about weekly, so almost every date is within 3 days of one. As designed, the control cannot separate scaffold changes from goal changes, and flag rates *should* move when the goal changes.
+  - **Pre-registered action:** read each of the 21 by eye. A fixed version would compare windows inside one goal period. Not done yet.
+- **Prevalence is high:** 42% of agent-days are final-positive (2,549 of 6,000). It matches the E02 estimate (0.45 [0.37, 0.53]), but it is a strong claim, and the human approval sample below is what should back it.
+- **Episodes are provisional.** The episode merge rule (working-spec Jaccard ≥ 0.2, inherited from E06) was never measured, and episode counts range from 713 to 2,350 depending on it. E08 is measuring it against Nikhil's judgments. Unit-level and finding-level tables do not depend on the rule.
+
+## Why the validation is strong overall
+
+- **Several independent kinds of evidence agree:**
+  - agreement with a reference on held-out dev data (κ 0.76, at the reference's own ceiling);
+  - the same precision on fresh, unseen data (pilot 0.86);
+  - controls that change one thing (the goal) and see the expected effect, with leak checks;
+  - a behavioural control for gaming (no-claim units);
+  - mechanical evidence checks on every single label.
+- **Every decision was pre-registered.** Bars were frozen before results were seen, and every change is logged as a Deviation with its reason and timing. Failing checks are reported, not dropped.
+- **Every finding traces to raw record IDs,** with quotes verified by code, so any number can be audited down to the source text.
+- **Uncertainty is carried throughout:** probability weights, cluster-bootstrap CIs, calibrated confidence, and a known error direction (toward "neither", and on the sub-goal boundary).
+
+## Open before trend claims
+
+- **Family caveat:** every verdict and the reference are OpenAI models. The only cross-family evidence is exploratory (E06: Claude Opus agrees with the OpenAI hypothesis at 0.79, κ 0.55, on 41 units). Nikhil's approval sample is the planned independent check.
+- **Test split, scored once:** the pipeline's verdicts on the 249 sealed test units vs the E02 test labels. Not run yet.
+- **Nikhil's approval sample** of final instances and negatives: not run yet.
+- **By-eye reads** for the two failing analysis controls (same-goal pairs, scaffold dates).
+- **E08 judging** for the episode merge rule.
