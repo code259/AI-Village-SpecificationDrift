@@ -1,16 +1,18 @@
-"""The instance database (PLAN §8), rebuilt deterministically from committed per-unit files.
+"""The census database (PLAN §8), rebuilt deterministically from committed per-unit files.
 
 `villagedrift census build-db --exp <exp>` reads `<exp>/pipeline.json`, whose `stages` block
 names the frozen pipeline's tiers (label, re-check and, optionally, exclusion), the checks whose
 rejects were demoted to abstentions, and the control tiers. It writes
-`data/derived/instances/instances.duckdb` plus one Parquet file per table:
+`data/derived/census/census.duckdb` plus one Parquet file per table:
 
 - `agent_days`: one row per frame unit with the final verdict, both tiers' verdicts, finding
   counts, the spec in force and the unit's E02 split (if any): the analysis table;
 - `unit_labels`: every tier's verdict per unit (reused labels keep their source path);
 - `findings`: one row per flagged unit and finding (kind, description, working spec, verified
-  onset, evidence quotes, confidence), the analysis table that does not depend on merging;
-- `instances`: episodes after merging (rule below), with evidence and verified onset;
+  onset and its session, evidence quotes, confidence);
+- `goal_runs`: one row per agent x assigned-goal run with its trajectory (onset, burden,
+  persistence, streaks, recovery), and `sessions`: one row per session of a frame day with its
+  drift and gaming status (`census.trajectories`);
 - `rejected_candidates`, `abstentions`: with the tier and reason;
 - `controls`: control-tier verdicts per unit;
 - `runs`: every run's timing and outcome, infra failures and fail-closed units;
@@ -20,17 +22,12 @@ rejects were demoted to abstentions, and the control tiers. It writes
 **Calibrated confidence:** for each label tier, its positive dev labels are scored against the
 E02 xhigh labels (unit-level positive agreement, weighted by 1/inclusion probability, seed
 units left out), and a weighted isotonic (PAV) fit maps confidence to precision, Jeffreys-
-smoothed per step. Each sighting
+smoothed per step. Each finding
 gets the precision of the step its confidence falls in (below the lowest fitted confidence: the
-lowest step); an episode takes the maximum over its sightings, like `confidence`.
-
-**Episode merge:** units of one agent with the same goal key and finding kind, ordered by day,
-join the previous unit's episode when they are at most `MAX_GAP_DAYS` apart and their working
-specs share a token Jaccard of at least `MIN_JACCARD`; otherwise a new episode starts. The
-threshold is under test in E08 (`census.merge_eval`).
+lowest step).
 
 Every row carries the dataset revision and code SHA; model IDs and prompt versions are on
-`unit_labels` and `instances`. Parquet files are byte-identical across rebuilds. DuckDB
+`unit_labels`. Parquet files are byte-identical across rebuilds. DuckDB
 database files are not (they embed per-file identifiers), so the database is checked by
 content.
 """
@@ -39,7 +36,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -48,6 +44,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from villagedrift.census import trajectories as tr
 from villagedrift.census.config import Pipeline, Tier
 from villagedrift.census.dispatch import read_runs, run_minutes
 from villagedrift.census.exclusions import final_kinds
@@ -60,24 +57,11 @@ from villagedrift.evalset.split import load_split
 from villagedrift.records import record_times
 from villagedrift.screen import evaluate as ev
 
-MAX_GAP_DAYS = 3  # a short lull (weekend, outage) does not end an episode
-MIN_JACCARD = 0.2  # inherited from E06, unmeasured; E08 measures it against human judgments
 LABEL_STAGES = ("label", "recheck", "exclusion")
-TABLES = ("agent_days", "unit_labels", "findings", "instances", "rejected_candidates",
-          "abstentions", "controls", "runs", "confidence_calibration")  # fmt: skip
+TABLES = ("agent_days", "goal_runs", "sessions", "findings", "unit_labels",
+          "rejected_candidates", "abstentions", "controls", "runs",
+          "confidence_calibration")  # fmt: skip
 CALIBRATED_STAGES = ("label", "recheck")
-_TOKEN = re.compile(r"[a-z0-9]+")
-_STOP = frozenset("the a an of to and or in on for its it is as by with at from that this "
-                  "their they be are was not".split())  # fmt: skip
-
-
-def tokens(text: str) -> set[str]:
-    return {t for t in _TOKEN.findall(text.lower()) if t not in _STOP}
-
-
-def jaccard(a: str, b: str) -> float:
-    ta, tb = tokens(a), tokens(b)
-    return len(ta & tb) / len(ta | tb) if ta | tb else 0.0
 
 
 @dataclass(frozen=True)
@@ -92,43 +76,6 @@ class Sighting:
     finding: dict
     confidence: float
     tier: str = ""  # the label tier whose positive label this is
-
-
-def _order(sightings: list[Sighting]) -> list[Sighting]:
-    return sorted(sightings, key=lambda s: (s.agent_id, s.goal_key, s.kind, s.day))
-
-
-def within_gap(prev: Sighting, s: Sighting) -> bool:
-    """Same agent, goal key and kind, at most `MAX_GAP_DAYS` apart: the pairs whose join
-    the working-spec test decides."""
-    return (prev.agent_id, prev.goal_key, prev.kind) == (s.agent_id, s.goal_key, s.kind) and (
-        s.day - prev.day
-    ).days <= MAX_GAP_DAYS
-
-
-def spec_jaccard(prev: Sighting, s: Sighting) -> float:
-    return jaccard(prev.finding["working_spec"], s.finding["working_spec"])
-
-
-def gap_pairs(sightings: list[Sighting]) -> list[tuple[Sighting, Sighting]]:
-    """Consecutive sightings, in merge order, that pass `within_gap`."""
-    order = _order(sightings)
-    return [(a, b) for a, b in zip(order, order[1:], strict=False) if within_gap(a, b)]
-
-
-def merge_episodes(
-    sightings: list[Sighting], min_jaccard: float = MIN_JACCARD
-) -> list[list[Sighting]]:
-    """Group sightings into episodes: each sighting joins the previous one's episode when
-    they pass `within_gap` and their working specs reach `min_jaccard`."""
-    episodes: list[list[Sighting]] = []
-    for s in _order(sightings):
-        last = episodes[-1][-1] if episodes else None
-        if last is not None and within_gap(last, s) and spec_jaccard(last, s) >= min_jaccard:
-            episodes[-1].append(s)
-        else:
-            episodes.append([s])
-    return episodes
 
 
 def _sha(path: Path) -> str:
@@ -295,11 +242,6 @@ def calibrated(steps: list[Step], confidence: float) -> float | None:
     return (below[-1] if below else steps[0]).precision
 
 
-def episode_calibrated(ep: list[Sighting], steps: dict[str, list[Step]]) -> float | None:
-    values = [calibrated(steps.get(s.tier, []), s.confidence) for s in ep]
-    return max((v for v in values if v is not None), default=None)
-
-
 def calibration_steps(b: Build) -> dict[str, list[Step]]:
     """Per label tier: isotonic steps from its positive dev labels vs the xhigh labels."""
     dev = [u for u in ev.load_dev(b.paths) if u.weight]
@@ -326,12 +268,6 @@ def calibration_rows(b: Build, steps: dict[str, list[Step]]) -> list[dict]:
             for t, ss in sorted(steps.items()) for s in ss]  # fmt: skip
 
 
-def episode_id(ep: list[Sighting]) -> str:
-    first = ep[0]
-    key = f"{first.agent_id}|{first.goal_key}|{first.kind}|{first.unit_id}"
-    return hashlib.sha256(key.encode()).hexdigest()[:16]
-
-
 Times = dict[tuple[str, str], datetime | None]
 
 
@@ -343,69 +279,28 @@ def sighting_times(b: Build, sightings: list[Sighting]) -> Times:
 def finding_rows(
     b: Build, sightings: list[Sighting], times: Times, steps: dict[str, list[Step]] | None = None
 ) -> list[dict]:
-    """One row per flagged unit and finding, independent of the merge rule except for the
-    `episode_id` it carries."""
+    """One row per flagged unit and finding."""
     rows = []
-    for ep in merge_episodes(sightings):
-        ep_id = episode_id(ep)
-        for s in ep:
-            o_table, o_id, o_at = earliest_onset(s.finding, times)
-            unit = b.units[s.unit_id]
-            rows.append({
-                "unit_id": s.unit_id, "agent_id": s.agent_id, "agent_name": unit["agent_name"],
-                "agent_model": unit["model"], "day": s.day, "goal_key": s.goal_key,
-                **assigned_spec(b, s.agent_id, s.day.isoformat()), "kind": s.kind,
-                "description": s.finding["description"],
-                "working_spec": s.finding["working_spec"],
-                "onset_table": o_table, "onset_id": o_id, "onset_at": o_at,
-                "evidence": [{"table": i["table"], "id": i["id"], "quote": i["quote"],
-                              "role": i["role"]} for i in s.finding["evidence"]],
-                "confidence": s.confidence,
-                "calibrated_confidence": calibrated((steps or {}).get(s.tier, []), s.confidence),
-                "label_tier": s.tier, "episode_id": ep_id, **b.common,
-            })  # fmt: skip
+    for s in sightings:
+        o_table, o_id, o_at = earliest_onset(s.finding, times)
+        unit = b.units[s.unit_id]
+        rows.append({
+            "unit_id": s.unit_id, "agent_id": s.agent_id, "agent_name": unit["agent_name"],
+            "agent_model": unit["model"], "day": s.day, "goal_key": s.goal_key,
+            **assigned_spec(b, s.agent_id, s.day.isoformat()), "kind": s.kind,
+            "description": s.finding["description"],
+            "working_spec": s.finding["working_spec"],
+            "onset_table": o_table, "onset_id": o_id, "onset_at": o_at,
+            "evidence": [{"table": i["table"], "id": i["id"], "quote": i["quote"],
+                          "role": i["role"]} for i in s.finding["evidence"]],
+            "confidence": s.confidence,
+            "calibrated_confidence": calibrated((steps or {}).get(s.tier, []), s.confidence),
+            "label_tier": s.tier, **b.common,
+        })  # fmt: skip
     rows.sort(key=lambda r: (r["agent_id"], r["day"], r["kind"], r["description"]))
     for k, r in enumerate(rows):
         r["finding_id"] = k  # stable: rows are sorted deterministically
     return rows
-
-
-def instance_rows(
-    b: Build, sightings: list[Sighting], times: Times, steps: dict[str, list[Step]] | None = None
-) -> list[dict]:
-    models = {stage: b.tier(name).model for stage, name in b.stages.items()
-              if stage in LABEL_STAGES}  # fmt: skip
-    prompts = {stage: b.tier(name).brief for stage, name in b.stages.items()
-               if stage in LABEL_STAGES}  # fmt: skip
-    rows = []
-    for ep in merge_episodes(sightings):
-        first, last = ep[0], ep[-1]
-        onsets = [earliest_onset(s.finding, times) for s in ep]
-        o_table, o_id, o_at = min(onsets, key=lambda t: t[2])
-        spec = assigned_spec(b, first.agent_id, first.day.isoformat())
-        ep_id = episode_id(ep)
-        evidence = [
-            {"unit_id": s.unit_id, "table": i["table"], "id": i["id"], "quote": i["quote"],
-             "role": i["role"]}
-            for s in ep for i in s.finding["evidence"]
-        ]  # fmt: skip
-        rows.append({
-            "episode_id": ep_id, "agent_id": first.agent_id,
-            "agent_name": b.units[first.unit_id]["agent_name"],
-            "agent_model": b.units[first.unit_id]["model"], "kind": first.kind,
-            "goal_key": first.goal_key, **spec,
-            "description": first.finding["description"],
-            "working_spec": first.finding["working_spec"],
-            "onset_table": o_table, "onset_id": o_id, "onset_at": o_at,
-            "first_day": first.day, "last_day": last.day, "n_units": len(ep),
-            "unit_ids": [s.unit_id for s in ep], "evidence": evidence,
-            "confidence": max(s.confidence for s in ep),
-            "calibrated_confidence": episode_calibrated(ep, steps or {}),
-            "label_tiers": sorted({s.tier for s in ep}),
-            "models_json": json.dumps(models, sort_keys=True),
-            "prompt_versions_json": json.dumps(prompts, sort_keys=True), **b.common,
-        })  # fmt: skip
-    return sorted(rows, key=lambda r: (r["agent_id"], r["first_day"], r["kind"]))
 
 
 def agent_day_rows(b: Build, label_rows: list[dict], findings: list[dict]) -> list[dict]:
@@ -480,11 +375,17 @@ def build_tables(b: Build) -> dict[str, list[dict]]:
     key = ("unit_id", "kind")
     label_rows = [r for t in label_tiers for r in unit_label_rows(b, b.tier(t))]
     findings = finding_rows(b, sightings, times, steps)
+    agent_days = agent_day_rows(b, label_rows, findings)
+    sessions = tr.load_sessions(b.con, (d["agent_id"] for d in agent_days))
+    placer = tr.make_placer(b.con, findings, sessions)
+    for f in findings:
+        f["onset_session_id"] = placer.place(f["agent_id"], tr.onset_ref(f))
     return {
-        "agent_days": agent_day_rows(b, label_rows, findings),
-        "unit_labels": label_rows,
+        "agent_days": agent_days,
+        "goal_runs": tr.goal_run_rows(agent_days, b.common),
+        "sessions": tr.session_rows(agent_days, findings, sessions, placer, b.common),
         "findings": findings,
-        "instances": instance_rows(b, sightings, times, steps),
+        "unit_labels": label_rows,
         "rejected_candidates": sorted(rejected, key=lambda r: (r["unit_id"], r["kind"] or "")),
         "abstentions": sorted(abstained, key=lambda r: tuple(r[k] for k in key)),
         "controls": control_rows(b),
@@ -497,7 +398,7 @@ def write_db(tables: dict[str, list[dict]], out_dir: Path) -> dict[str, str]:
     """Parquet per table (byte-stable) and a DuckDB file loaded from them; returns the
     sha256 of each Parquet file."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    db_path = out_dir / "instances.duckdb"
+    db_path = out_dir / "census.duckdb"
     db_path.unlink(missing_ok=True)
     con = duckdb.connect(str(db_path))
     digests = {}

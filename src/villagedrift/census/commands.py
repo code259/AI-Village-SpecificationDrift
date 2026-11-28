@@ -16,9 +16,8 @@ from pathlib import Path
 from villagedrift import control
 from villagedrift.census import (
     calibration,
+    database,
     dispatch,
-    instances,
-    merge_eval,
     pipeline,
     report,
     runs,
@@ -179,13 +178,13 @@ def control_leaks(root: Path, exp: Path, tier_name: str) -> None:
 
 
 def build_db(root: Path, exp: Path) -> None:
-    """Rebuild the instance database from the committed unit files of the frozen stages."""
+    """Rebuild the census database from the committed unit files of the frozen stages."""
     ctx, stages = _first_ctx(root, exp)
-    b = instances.Build(ctx.paths, ctx.pipeline, ctx.units, pipeline.connection(ctx.paths), stages)
-    tables = instances.build_tables(b)
-    out = root / "data" / "derived" / "instances"
-    digests = instances.write_db(tables, out)
-    for name in instances.TABLES:
+    b = database.Build(ctx.paths, ctx.pipeline, ctx.units, pipeline.connection(ctx.paths), stages)
+    tables = database.build_tables(b)
+    out = root / "data" / "derived" / "census"
+    digests = database.write_db(tables, out)
+    for name in database.TABLES:
         print(f"{name:20} {len(tables[name]):6} rows  sha256 {digests[name][:16]}")
     print(f"-> {out}")
 
@@ -243,60 +242,6 @@ def pack_cmd(root: Path, exp: Path, tier: str, uid: str) -> None:
     print(pipeline.pack(pipeline.context(root, exp, tier), uid), end="")
 
 
-MERGE_PACKET = Path("tools") / "merge-packet" / "packet.html"  # raw excerpts: outside git
-
-
-def _sightings(root: Path, exp: Path) -> tuple[instances.Build, list[instances.Sighting]]:
-    ctx, stages = _first_ctx(root, exp)
-    b = instances.Build(ctx.paths, ctx.pipeline, ctx.units, pipeline.connection(ctx.paths), stages)
-    return b, instances.decisions(b)[0]
-
-
-def merge_pairs_cmd(root: Path, exp: Path, out: Path) -> None:
-    """E08: all gap pairs of the frozen pipeline's sightings, the per-bin sample, and the
-    judging packet."""
-    b, sightings = _sightings(root, exp)
-    rows = merge_eval.pair_rows(sightings)
-    sample = merge_eval.sample_pairs(rows)
-    gap = {merge_eval.pair_id(a, z): (a, z) for a, z in instances.gap_pairs(sightings)}
-    if len(gap) != len(rows):
-        raise SystemExit("pair ids are not unique (a unit with two findings of one kind?)")
-    names = dict(b.con.execute("SELECT id, name FROM agents").fetchall())
-    sections = []
-    for k, pair in enumerate(sample, 1):
-        a, z = gap[pair["pair_id"]]
-        spec = instances.assigned_spec(b, a.agent_id, pair["day_a"])
-        sections.append(merge_eval.render_pair(b.con, k, pair, a, z, spec, names))
-    pid = merge_eval.packet_id(sample)
-    summary = {"source_exp": str(exp), "packet_id": pid, **b.common,
-               "sightings": len(sightings), "pairs": len(rows),
-               "bin_sizes": {str(t): sum(r["bin"] == t for r in rows)
-                             for t in merge_eval.THRESHOLDS},
-               "episodes_by_threshold": merge_eval.episode_counts(len(sightings), rows),
-               }  # fmt: skip
-    write_json(root / out / "pairs.json", {**summary, "pairs": rows})
-    write_json(root / out / "sample.json", {**summary, "sample": sample})
-    packet = root / MERGE_PACKET
-    packet.parent.mkdir(parents=True, exist_ok=True)
-    packet.write_text(merge_eval.render_packet(sections, pid, len(rows)))
-    print(json.dumps(summary, indent=1))
-    print(f"packet: {packet}")
-
-
-def merge_eval_cmd(root: Path, out: Path) -> None:
-    """E08: score each threshold against `<out>/judgments.json` -> `<out>/results.json`."""
-    sample_doc = json.loads((root / out / "sample.json").read_text())
-    judged = json.loads((root / out / "judgments.json").read_text())
-    if judged.get("packet_id") != sample_doc["packet_id"]:
-        raise SystemExit("judgments.json is for a different packet")
-    decisions = {pid: d["decision"] for pid, d in judged["decisions"].items() if d.get("decision")}
-    result = {"packet_id": sample_doc["packet_id"],
-              "episodes_by_threshold": sample_doc["episodes_by_threshold"],
-              **merge_eval.score(sample_doc["sample"], decisions)}  # fmt: skip
-    write_json(root / out / "results.json", result)
-    print(json.dumps(result, indent=1))
-
-
 def add_parser(sub: argparse._SubParsersAction) -> None:
     ce = sub.add_parser("census", help="census tiers (E05 arms; pipeline tiers with --exp)")
     ce.add_argument("--root", type=Path, default=Path.cwd(), help="repo root (default: cwd)")
@@ -329,7 +274,7 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     steps.add_parser("reverify", help="re-verify a tier's files; quarantine failures").add_argument(
         "--tier", required=True
     )
-    steps.add_parser("build-db", help="rebuild data/derived/instances from the unit files")
+    steps.add_parser("build-db", help="rebuild data/derived/census from the unit files")
     cal = steps.add_parser("calibrate", help="E06 metrics for one part")
     cal.add_argument("--part", required=True, choices=calibration.PARTS)
     rep = steps.add_parser("report", help="E07 report: pilot gate, controls, funnel")
@@ -337,10 +282,6 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     steps.add_parser("glide-units", help="write the GLiDE control unit lists (hash order)")
     gl = steps.add_parser("glide-leaks", help="grep GLiDE control states for true goal text")
     gl.add_argument("--name", required=True)
-    mp = steps.add_parser("merge-pairs", help="E08: gap pairs, per-bin sample, judging packet")
-    mp.add_argument("--out", type=Path, required=True, help="E08 experiment dir")
-    me = steps.add_parser("merge-eval", help="E08: score merge thresholds against judgments")
-    me.add_argument("--out", type=Path, required=True, help="E08 experiment dir")
     pck = steps.add_parser("pack", help="print an exclusion-check evidence pack")
     pck.add_argument("--tier", required=True)
     pck.add_argument("--unit", required=True)
@@ -375,7 +316,6 @@ PIPELINE_STEPS = (
     "report",
     "glide-units",
     "glide-leaks",
-    "merge-pairs",
 )
 
 
@@ -399,8 +339,6 @@ def run(args: argparse.Namespace) -> None:
         integrity(paths)
     elif args.step == "evaluate":
         evaluate(paths, args.arms.split(","), args.chosen)
-    elif args.step == "merge-eval":
-        merge_eval_cmd(root, args.out)
 
 
 def run_pipeline_step(root: Path, args: argparse.Namespace) -> None:
@@ -435,5 +373,3 @@ def run_pipeline_step(root: Path, args: argparse.Namespace) -> None:
         glide_units_cmd(root, exp)
     elif args.step == "glide-leaks":
         glide_leaks_cmd(root, exp, args.name)
-    elif args.step == "merge-pairs":
-        merge_pairs_cmd(root, exp, args.out)

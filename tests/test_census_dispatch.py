@@ -11,7 +11,7 @@ import pytest
 
 from villagedrift.census import dispatch as d
 from villagedrift.census.config import load_pipeline, pipeline_paths
-from villagedrift.census.instances import Build, decisions
+from villagedrift.census.database import Build, decisions
 from villagedrift.census.units import derive_units, frame_units
 from villagedrift.evalset.labelling import MAX_ATTEMPTS
 
