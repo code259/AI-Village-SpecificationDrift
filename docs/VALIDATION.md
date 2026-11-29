@@ -139,6 +139,6 @@ Pipeline that produced the database (E07, frozen): Sol (`gpt-6.2-sol`, medium) l
 ## Open before trend claims
 
 - **Family caveat:** every verdict and the reference are OpenAI models. The only cross-family evidence is exploratory (E06: Claude Opus agrees with the OpenAI hypothesis at 0.79, κ 0.55, on 41 units). Nikhil's approval sample is the planned independent check.
-- **Nikhil's approval sample** (E09 B: 12 positives, 6 negatives, with the onset check on each positive): packet built, review pending.
+- **Nikhil's approval sample** (E09 B: 42 positives, 9 negatives, with the onset check on each positive): packet built, review pending.
 - **Nikhil's check** of the first-pass control reads (`experiments/E09-final-validation/control_reads.md`).
 - **Onset placement check:** part of the E09 approval packet (one question per positive).

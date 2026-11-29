@@ -22,10 +22,10 @@ from villagedrift.screen.metrics import BOOTSTRAP_REPS, BOOTSTRAP_SEED
 TEST_REASON = "E09 A: the single test evaluation of the frozen E07 pipeline (Nikhil, 2026-11-28)"
 TEST_BARS = {"positive_precision": 0.76, "positive_recall": 0.70, "positive_kappa": 0.60}
 ERAS = {"early": ("R1", "R2", "R3"), "middle": ("R4", "R5"), "late": ("R6", "R7", "R8")}
-PER_CELL = {"positive": 4, "negative": 2}  # per era
+PER_CELL = {"positive": 14, "negative": 3}  # per era (E09 Deviation: was 4 and 2)
 APPROVAL_SALT = "e09-approval:"
 ONSET_CHOICES = ("yes", "no", "unsure")
-APPROVAL_BARS = {"positive": 9, "negative": 4}  # approvals needed out of 12 and 6
+APPROVAL_BARS = {"positive": 32, "negative": 6}  # approvals needed out of 42 and 9
 PAIR_SALT, PAIR_READS = "e09-pairs:", 10
 SCAFFOLD_SALT = "e09-scaffold:"
 

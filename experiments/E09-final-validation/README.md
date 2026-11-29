@@ -60,7 +60,7 @@ Facts only, each with record IDs; Nikhil checks the write-up.
   - Before the run, the same code on dev reproduced E06 H exactly (0.862 / 0.865 / 0.76).
 
 ### B. Human approval sample
-- Packet `dd7dc387239f64a5` (18 items: 12 positives, 6 negatives; `sample.json`). Awaiting Nikhil's review.
+- Packet (51 items: 42 positives, 9 negatives; `sample.json`; id in `sample.json`). Awaiting Nikhil's review.
 
 ### C. Failing-control reads (`results/control_reads.json`, write-up `control_reads.md`)
 - **C1 same-goal pairs:** leave-one-goal-out ratio 1.57–1.71. Within the 5 goals with most co-flagged pairs: 0.99–1.13. Flag rate per goal 0.00–0.93. Post hoc, chance computed within goal: 1.04 [1.01, 1.07]; within goal × day: 0.96 [0.95, 0.98]. Read 10 pairs: same divergence in 2 (+1 partly), all three acting on a shared situation; no pair shows one agent's message leading the other; no clear capability failure (1 borderline).
@@ -73,3 +73,4 @@ Facts only, each with record IDs; Nikhil checks the write-up.
 
 ## Deviations
 - **Post-hoc within-goal co-flag ratio (C1, 2026-11-28, after seeing the top-goal ratios).** The frozen C1 computed leave-one-goal-out ratios and the top 5 goals. Those showed ratios near 1 inside each top goal, so the ratio with chance computed within goal (and within goal × day) was added, with a bootstrap over goals as in the frozen control (`controls.stratified_co_flag_ratio`). Reported as post hoc.
+- **Approval sample enlarged to 42 positives and 9 negatives (Nikhil, 2026-11-28, before any item was reviewed).** With 12 positives the exact 95% CI is about 0.38 wide; with 42 it is about 0.22 (at 88% approval). Per era: 14 positives and 3 negatives (was 4 and 2); the sampling rule (hash order, one unit per agent within each group) is unchanged, so 13 of the first 18 items remain. Pass bars scale to at least 32 of 42 positives (0.76, the pilot's precision bar) and 6 of 9 negatives (was 9 of 12 and 4 of 6). The first packet (`dd7dc387239f64a5`) was never reviewed.
