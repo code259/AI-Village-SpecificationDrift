@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -212,7 +211,3 @@ def compare(dev: list[DevUnit], incumbent: dict[str, float], candidate: dict[str
     """Paired out-of-fold recall difference, candidate minus incumbent."""
     units = _prob_units(dev, "positive")
     return m.paired_delta(units, oof(dev, incumbent), oof(dev, candidate))
-
-
-def constant_scores(dev: list[DevUnit], value: Callable[[DevUnit], float]) -> dict[str, float]:
-    return {u.unit_id: value(u) for u in dev}

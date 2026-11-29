@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -83,6 +84,27 @@ def fetch_record(con: duckdb.DuckDBPyConnection, table: str, record_id: str) -> 
         return None
     fields = {c: v for c, v in zip(spec.text, row[2:], strict=True) if v}
     return Record(table, record_id, row[0], row[1], fields)
+
+
+def record_times(
+    con: duckdb.DuckDBPyConnection, refs: Iterable[tuple[str, str]]
+) -> dict[tuple[str, str], datetime | None]:
+    """(table, id) -> the record's time, one query per table; ids with no row are absent."""
+    by_table: dict[str, set[str]] = {}
+    for table, rid in refs:
+        by_table.setdefault(table, set()).add(rid)
+    out: dict[tuple[str, str], datetime | None] = {}
+    for table, ids in by_table.items():
+        spec = RECORD_TABLES.get(table)
+        if spec is None:
+            raise UnknownTable(f"{table!r} is not citable; use one of {sorted(RECORD_TABLES)}")
+        rows = con.execute(
+            f"SELECT {spec.key}, min({spec.time}) FROM {table} "
+            f"WHERE {spec.key} IN (SELECT unnest(?)) GROUP BY {spec.key}",
+            [sorted(ids)],
+        ).fetchall()
+        out.update({(table, str(k)): at for k, at in rows})
+    return out
 
 
 _QUOTE_CHARS = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-"})

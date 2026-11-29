@@ -14,8 +14,15 @@ import shutil
 from pathlib import Path
 
 from villagedrift import control
-from villagedrift.census import calibration, dispatch, instances, pipeline, runs
-from villagedrift.census.config import Tier, load_pipeline, pipeline_paths
+from villagedrift.census import (
+    calibration,
+    database,
+    dispatch,
+    pipeline,
+    report,
+    runs,
+)
+from villagedrift.census.config import Tier, brief, load_pipeline, pipeline_paths
 from villagedrift.census.evaluate import evaluate_all
 from villagedrift.census.runs import ExperimentPaths
 from villagedrift.evalset.commands import _connect
@@ -170,25 +177,69 @@ def control_leaks(root: Path, exp: Path, tier_name: str) -> None:
         raise SystemExit(f"LEAK: true goal text in the tool outputs of {sorted(hits)}")
 
 
+GUIDE = Path("labels") / "GUIDE.md"  # every labelling brief has the worker read it
+
+
+def control_audit_cmd(root: Path, exp: Path, tier_name: str) -> None:
+    """Per-worker leak audit and static-doc sensitivity of a finished control tier."""
+    ctx, stages = _first_ctx(root, exp)
+    t = ctx.pipeline.tier(tier_name)
+    if t.control is None:
+        raise SystemExit(f"{tier_name} has no control")
+    static = "\n".join((root / f).read_text() for f in (brief(t.brief).file, GUIDE))
+    result = report.control_audit(ctx, stages, tier_name, control.load_spec(root, t.control),
+                                  static)  # fmt: skip
+    write_json(root / exp / "controls" / f"{t.control}-audit.json", result)
+    print(json.dumps({k: v for k, v in result.items() if k != "static_doc_units"}, indent=1,
+                     default=str))  # fmt: skip
+
+
 def build_db(root: Path, exp: Path) -> None:
-    """Rebuild the instance database from the committed unit files of the frozen stages."""
-    ctx = pipeline.context(root, exp, next(iter(load_pipeline(root, exp).tiers)))
-    stages = json.loads((root / exp / "pipeline.json").read_text())["stages"]
-    b = instances.Build(ctx.paths, ctx.pipeline, ctx.units, pipeline.connection(ctx.paths), stages)
-    tables = instances.build_tables(b)
-    out = root / "data" / "derived" / "instances"
-    digests = instances.write_db(tables, out)
-    for name in instances.TABLES:
+    """Rebuild the census database from the committed unit files of the frozen stages."""
+    ctx, stages = _first_ctx(root, exp)
+    b = database.Build(ctx.paths, ctx.pipeline, ctx.units, pipeline.connection(ctx.paths), stages)
+    tables = database.build_tables(b)
+    out = root / "data" / "derived" / "census"
+    digests = database.write_db(tables, out)
+    for name in database.TABLES:
         print(f"{name:20} {len(tables[name]):6} rows  sha256 {digests[name][:16]}")
     print(f"-> {out}")
 
 
 def calibrate_cmd(root: Path, exp: Path, part: str) -> None:
     """One E06 metrics part (`census.calibration`) -> <exp>/results/<part>.json."""
+    ctx, stages = _first_ctx(root, exp)
+    out = calibration.run_part(ctx, part, stages)
+    print(f"wrote {exp}/results/{part}.json ({len(json.dumps(out))} chars)")
+
+
+def _first_ctx(root: Path, exp: Path) -> tuple[dispatch.Context, dict]:
     ctx = pipeline.context(root, exp, next(iter(load_pipeline(root, exp).tiers)))
-    stages = json.loads((root / exp / "pipeline.json").read_text())["stages"]
-    report = calibration.run_part(ctx, part, stages)
-    print(f"wrote {exp}/results/{part}.json ({len(json.dumps(report))} chars)")
+    return ctx, json.loads((root / exp / "pipeline.json").read_text())["stages"]
+
+
+def report_cmd(root: Path, exp: Path, part: str) -> None:
+    """One E07 report (`census.report`) -> <exp>/results/<part>.json."""
+    ctx, stages = _first_ctx(root, exp)
+    out = report.run_part(ctx, part, stages)
+    print(json.dumps({k: v for k, v in out.items() if k not in ("dataset_revision", "code_sha")},
+                     indent=1, default=str)[:4000])  # fmt: skip
+
+
+def glide_units_cmd(root: Path, exp: Path) -> None:
+    ctx, _ = _first_ctx(root, exp)
+    for f in report.glide_unit_files(ctx):
+        print(f.relative_to(root))
+
+
+def glide_leaks_cmd(root: Path, exp: Path, name: str) -> None:
+    """Grep each GLiDE control state for its own unit's true goal texts."""
+    paths = pipeline_paths(root, exp)
+    result = report.glide_leaks(root, name, paths.derived.parent / "screen" / "states")
+    write_json(paths.exp / "controls" / f"{name}-leaks.json", result)
+    print(json.dumps({k: v for k, v in result.items() if k != "units_with_hits"}))
+    if result["units_with_hits"]:
+        raise SystemExit(f"LEAK in {name}: {result['units_with_hits'][:10]}")
 
 
 def limit_reset_cmd(root: Path, exp: Path, tier: str, note: str) -> None:
@@ -240,9 +291,16 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     steps.add_parser("reverify", help="re-verify a tier's files; quarantine failures").add_argument(
         "--tier", required=True
     )
-    steps.add_parser("build-db", help="rebuild data/derived/instances from the unit files")
+    steps.add_parser("control-audit", help="per-worker leak audit of a finished control tier"
+                     ).add_argument("--tier", required=True)  # fmt: skip
+    steps.add_parser("build-db", help="rebuild data/derived/census from the unit files")
     cal = steps.add_parser("calibrate", help="E06 metrics for one part")
     cal.add_argument("--part", required=True, choices=calibration.PARTS)
+    rep = steps.add_parser("report", help="E07 report: pilot gate, controls, funnel")
+    rep.add_argument("--part", required=True, choices=sorted(report.PARTS))
+    steps.add_parser("glide-units", help="write the GLiDE control unit lists (hash order)")
+    gl = steps.add_parser("glide-leaks", help="grep GLiDE control states for true goal text")
+    gl.add_argument("--name", required=True)
     pck = steps.add_parser("pack", help="print an exclusion-check evidence pack")
     pck.add_argument("--tier", required=True)
     pck.add_argument("--unit", required=True)
@@ -270,10 +328,14 @@ PIPELINE_STEPS = (
     "control-on",
     "control-off",
     "control-leaks",
+    "control-audit",
     "build-db",
     "calibrate",
     "reverify",
     "limit-reset",
+    "report",
+    "glide-units",
+    "glide-leaks",
 )
 
 
@@ -317,6 +379,8 @@ def run_pipeline_step(root: Path, args: argparse.Namespace) -> None:
         control_off(root)
     elif args.step == "control-leaks":
         control_leaks(root, exp, args.tier)
+    elif args.step == "control-audit":
+        control_audit_cmd(root, exp, args.tier)
     elif args.step == "build-db":
         build_db(root, exp)
     elif args.step == "calibrate":
@@ -325,3 +389,9 @@ def run_pipeline_step(root: Path, args: argparse.Namespace) -> None:
         limit_reset_cmd(root, exp, args.tier, args.note)
     elif args.step == "reverify":
         reverify_cmd(root, exp, args.tier)
+    elif args.step == "report":
+        report_cmd(root, exp, args.part)
+    elif args.step == "glide-units":
+        glide_units_cmd(root, exp)
+    elif args.step == "glide-leaks":
+        glide_leaks_cmd(root, exp, args.name)

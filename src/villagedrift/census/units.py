@@ -70,8 +70,15 @@ def candidates_file(paths: ExperimentPaths, tier: str) -> Path:
     return paths.exp / "candidates" / f"{tier}.json"
 
 
+def eval_ids(paths: ExperimentPaths) -> set[str]:
+    """The 499 eval-set units (dev and test ids; no labels are read)."""
+    split = load_split(paths)
+    return set(split["dev"]) | set(split["test"])
+
+
 def base_set(paths: ExperimentPaths, spec: dict) -> list[str]:
-    """`{"set": "dev" | "frame", "sample": {"salt", "n", "era"?}}` (sample optional)."""
+    """`{"set": "dev" | "frame", "sample": {"salt", "n", "era"?, "exclude"?}}` (sample
+    optional; `"exclude": "eval"` drops the eval-set units before sampling)."""
     if spec["set"] == "dev":
         ids = sorted(load_split(paths)["dev"])
     elif spec["set"] == "frame":
@@ -83,6 +90,10 @@ def base_set(paths: ExperimentPaths, spec: dict) -> list[str]:
         return ids
     if sample.get("era") == "individual":
         ids = [u for u in ids if date.fromisoformat(u.split("_")[1]) >= INDIVIDUAL_ERA_START]
+    if sample.get("exclude") == "eval":
+        ids = sorted(set(ids) - eval_ids(paths))
+    elif "exclude" in sample:
+        raise ValueError(f"unknown exclusion {sample['exclude']!r}")
     return sorted(hash_order(sample["salt"], ids)[: sample["n"]])
 
 
@@ -113,6 +124,18 @@ def flagged_positives(
             if is_positive(read_label(paths, src, uid)):
                 source[uid] = name
     return dict(sorted(source.items()))
+
+
+def final_split(
+    paths: ExperimentPaths, pipeline: Pipeline, universe: str, positives_of: Sequence[str]
+) -> tuple[list[str], list[str]]:
+    """The pipeline's final positives and negatives over the units of `universe` (its label
+    tier): positive if any of `positives_of` labelled it positive. Units without a verified
+    label in `universe` (fail-closed) are in neither list."""
+    pos = flagged_positives(paths, pipeline, positives_of)
+    src = pipeline.tier(universe)
+    labelled = [u for u in tier_unit_ids(paths, pipeline, src) if label_file(paths, src, u)]
+    return sorted(u for u in labelled if u in pos), sorted(u for u in labelled if u not in pos)
 
 
 def derive_units(
@@ -163,6 +186,16 @@ def derive_units(
             out.append({"unit_id": uid, "source": name, "kinds": kinds,
                         "checks": triggers(uid, label)})  # fmt: skip
         return out
+    if "review" in spec:
+        # A blind review: entries carry no earlier verdict (`sampled_negative` is
+        # bookkeeping, stripped from batch files).
+        r = spec["review"]
+        pos, neg = final_split(paths, pipeline, r["of"], r["positives_of"])
+        n = r["negatives"]
+        sampled = hash_order(n["salt"], neg)[: n["n"]]
+        out = [{"unit_id": u, "sampled_negative": False} for u in pos]
+        out += [{"unit_id": u, "sampled_negative": True} for u in sampled]
+        return sorted(out, key=lambda e: e["unit_id"])
     raise ValueError(f"{tier.name}: unknown unit source {spec}")
 
 
@@ -204,4 +237,7 @@ def upstream_tiers(tier: Tier) -> list[str]:
         return [*c["positives_of"], *([c["negatives"]["of"]] if c.get("negatives") else [])]
     if "flagged" in spec:
         return list(spec["flagged"]["positives_of"])
+    if "review" in spec:
+        r = spec["review"]
+        return list(dict.fromkeys([r["of"], *r["positives_of"]]))
     return []

@@ -1,0 +1,412 @@
+"""The census database (PLAN §8), rebuilt deterministically from committed per-unit files.
+
+`villagedrift census build-db --exp <exp>` reads `<exp>/pipeline.json`, whose `stages` block
+names the frozen pipeline's tiers (label, re-check and, optionally, exclusion), the checks whose
+rejects were demoted to abstentions, and the control tiers. It writes
+`data/derived/census/census.duckdb` plus one Parquet file per table:
+
+- `agent_days`: one row per frame unit with the final verdict, both tiers' verdicts, finding
+  counts, the spec in force and the unit's E02 split (if any): the analysis table;
+- `unit_labels`: every tier's verdict per unit (reused labels keep their source path);
+- `findings`: one row per flagged unit and finding (kind, description, working spec, verified
+  onset and its session, evidence quotes, confidence);
+- `goal_runs`: one row per agent x assigned-goal run with its trajectory (onset, burden,
+  persistence, streaks, recovery), and `sessions`: one row per session of a frame day with its
+  drift and gaming status (`census.trajectories`);
+- `rejected_candidates`, `abstentions`: with the tier and reason;
+- `controls`: control-tier verdicts per unit;
+- `runs`: every run's timing and outcome, infra failures and fail-closed units;
+- `confidence_calibration`: per label tier (Sol, re-check), the dev-calibrated map from
+  label confidence to precision.
+
+**Calibrated confidence:** for each label tier, its positive dev labels are scored against the
+E02 xhigh labels (unit-level positive agreement, weighted by 1/inclusion probability, seed
+units left out), and a weighted isotonic (PAV) fit maps confidence to precision, Jeffreys-
+smoothed per step. Each finding
+gets the precision of the step its confidence falls in (below the lowest fitted confidence: the
+lowest step).
+
+Every row carries the dataset revision and code SHA; model IDs and prompt versions are on
+`unit_labels`. Parquet files are byte-identical across rebuilds. DuckDB
+database files are not (they embed per-file identifiers), so the database is checked by
+content.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from datetime import date
+from functools import cached_property
+from pathlib import Path
+
+import duckdb
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from villagedrift.census import trajectories as tr
+from villagedrift.census.config import Pipeline, Tier
+from villagedrift.census.dispatch import read_runs, run_minutes
+from villagedrift.census.exclusions import final_kinds
+from villagedrift.census.runs import ExperimentPaths
+from villagedrift.census.units import flagged_positives, label_file, tier_entries
+from villagedrift.census.verify import earliest_onset, onset_refs
+from villagedrift.db import git_sha
+from villagedrift.evalset.labelling import MAX_ATTEMPTS, POSITIVE_VERDICTS, failed_attempts
+from villagedrift.evalset.split import load_split
+from villagedrift.records import record_times
+from villagedrift.screen import evaluate as ev
+
+LABEL_STAGES = ("label", "recheck", "exclusion")
+TABLES = ("agent_days", "goal_runs", "sessions", "findings", "unit_labels",
+          "rejected_candidates", "abstentions", "controls", "runs",
+          "confidence_calibration")  # fmt: skip
+CALIBRATED_STAGES = ("label", "recheck")
+
+
+@dataclass(frozen=True)
+class Sighting:
+    """One unit's flagged finding that survived the exclusion checks, of one kind."""
+
+    unit_id: str
+    agent_id: str
+    day: date
+    goal_key: str
+    kind: str
+    finding: dict
+    confidence: float
+    tier: str = ""  # the label tier whose positive label this is
+
+
+def _sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _rel(paths: ExperimentPaths, p: Path) -> str:
+    return str(p.relative_to(paths.root))
+
+
+@dataclass(frozen=True)
+class Build:
+    paths: ExperimentPaths
+    pipeline: Pipeline
+    units: dict[str, dict]
+    con: duckdb.DuckDBPyConnection
+    stages: dict
+
+    @cached_property
+    def common(self) -> dict:
+        """Provenance on every row (read per row: computed once, not one git call per row)."""
+        return {"dataset_revision": self.pipeline.dataset_revision,
+                "code_sha": git_sha(self.paths.root)}  # fmt: skip
+
+    @cached_property
+    def specs(self) -> dict[tuple[str, date], dict]:
+        """(agent, PT day) -> the spec in force: the day's latest `spec_assignments` interval."""
+        cols = ", ".join(tr.SPEC_COLUMNS)
+        rows = self.con.execute(
+            f"SELECT agent_id, day_pt, {cols} FROM spec_assignments QUALIFY row_number() "
+            "OVER (PARTITION BY agent_id, day_pt ORDER BY valid_from DESC) = 1"
+        ).fetchall()
+        return {(a, d): dict(zip(tr.SPEC_COLUMNS, rest, strict=True)) for a, d, *rest in rows}
+
+    def tier(self, name: str) -> Tier:
+        return self.pipeline.tier(name)
+
+
+def unit_label_rows(b: Build, tier: Tier) -> list[dict]:
+    rows = []
+    own_dir = b.paths.label_dir(tier.brief, tier.name)
+    for entry in tier_entries(b.paths, b.pipeline, tier):
+        uid = entry["unit_id"]
+        path = label_file(b.paths, tier, uid)
+        fails = failed_attempts(b.paths, tier.brief, tier.name, uid)
+        base = {"tier": tier.name, "kind": tier.kind, "unit_id": uid,
+                "agent_id": b.units[uid]["agent_id"], "day": b.units[uid]["day"],
+                "model": tier.model, "effort": tier.effort, "prompt_version": tier.brief,
+                "label_failures": len(fails), **b.common}  # fmt: skip
+        if path is None:
+            status = "fail_closed" if len(fails) >= MAX_ATTEMPTS else "missing"
+            rows.append({**base, "status": status, "verdict": None, "confidence": None,
+                         "guide_version": None, "file": None, "file_sha256": None})  # fmt: skip
+            continue
+        label = json.loads(path.read_text())
+        verdict = label.get("verdict") or ";".join(
+            f"{n}={r['decision']}" for n, r in sorted(label["checks"].items())
+        )
+        rows.append({**base, "status": "verified" if path.parent == own_dir else "reused",
+                     "verdict": verdict, "confidence": label.get("confidence"),
+                     "guide_version": label.get("guide_version"), "model": label["model"],
+                     "file": _rel(b.paths, path), "file_sha256": _sha(path)})  # fmt: skip
+    return rows
+
+
+def _candidates(b: Build) -> list[dict]:
+    """`{"unit_id", "source"}` per flagged unit: the exclusion tier's entries when the
+    pipeline has one, else the positives of the label and re-check tiers."""
+    if "exclusion" in b.stages:
+        return tier_entries(b.paths, b.pipeline, b.tier(b.stages["exclusion"]))
+    tiers = [b.stages[s] for s in ("label", "recheck") if s in b.stages]
+    return [{"unit_id": u, "source": t}
+            for u, t in flagged_positives(b.paths, b.pipeline, tiers).items()]  # fmt: skip
+
+
+def _exclusion_outcome(b: Build, uid: str, kinds: list[str]) -> dict[str, str]:
+    """Per finding kind: `instance`, `abstain:<checks>` or `rejected:<reason>`. Without an
+    exclusion stage every verified finding is an instance."""
+    if "exclusion" not in b.stages:
+        return dict.fromkeys(kinds, "instance")
+    excl = b.tier(b.stages["exclusion"])
+    demote = set(b.stages.get("demoted_checks", []))
+    xpath = label_file(b.paths, excl, uid)
+    if xpath is None:
+        if len(failed_attempts(b.paths, excl.brief, excl.name, uid)) < MAX_ATTEMPTS:
+            raise RuntimeError(f"{excl.name}/{uid} is not checked yet")
+        return dict.fromkeys(kinds, "rejected:exclusion file failed verification twice")
+    checks = json.loads(xpath.read_text())["checks"]
+    checks = {n: {**r, "decision": "unresolved"}
+              if n in demote and r["decision"] == "reject" else r
+              for n, r in checks.items()}  # fmt: skip
+    return final_kinds(kinds, checks)
+
+
+def decisions(b: Build) -> tuple[list[Sighting], list[dict], list[dict]]:
+    """Surviving sightings, rejected candidates and abstentions of the frozen pipeline over
+    the flagged units (positives of the label and re-check tiers, whose files verified)."""
+    sightings, rejected, abstained = [], [], []
+    excl_name = b.stages.get("exclusion")
+    for entry in _candidates(b):
+        uid = entry["unit_id"]
+        unit = b.units[uid]
+        base = {"unit_id": uid, "agent_id": unit["agent_id"], "day": unit["day"], **b.common}
+        path = label_file(b.paths, b.tier(entry["source"]), uid)
+        assert path is not None  # the entry was derived from this file
+        label = json.loads(path.read_text())
+        outcome = _exclusion_outcome(b, uid, [f["kind"] for f in label["findings"]])
+        for f in label["findings"]:
+            state = outcome[f["kind"]]
+            if state == "instance":
+                sightings.append(
+                    Sighting(
+                        uid,
+                        unit["agent_id"],
+                        date.fromisoformat(unit["day"]),
+                        unit["goal_key"],
+                        f["kind"],
+                        f,
+                        label["confidence"],
+                        entry["source"],
+                    )
+                )
+            elif state.startswith("abstain"):
+                abstained.append({**base, "kind": f["kind"],
+                                  "checks": state.removeprefix("abstain:")})  # fmt: skip
+            else:
+                rejected.append({**base, "tier": excl_name, "kind": f["kind"],
+                                 "reason": state})  # fmt: skip
+    return sightings, rejected, abstained
+
+
+def assigned_spec(b: Build, agent_id: str, day: date) -> dict:
+    return b.specs.get((agent_id, day)) or dict.fromkeys(tr.SPEC_COLUMNS)
+
+
+@dataclass(frozen=True)
+class Step:
+    conf_lo: float  # lowest confidence in the step
+    conf_hi: float
+    precision: float
+    n: int  # dev positive labels in the step
+    weight: float
+
+
+def isotonic(points: list[tuple[float, bool, float]]) -> list[Step]:
+    """Weighted pool-adjacent-violators: (confidence, correct, weight) -> non-decreasing
+    precision steps over confidence. Ties in confidence share a step."""
+    blocks: list[list] = []  # [conf_lo, conf_hi, sum_w_correct, sum_w, n]
+    for c in sorted({c for c, _, _ in points}):
+        at = [(ok, w) for cc, ok, w in points if cc == c]
+        blocks.append([c, c, sum(w for ok, w in at if ok), sum(w for _, w in at), len(at)])
+        while len(blocks) > 1 and blocks[-2][2] / blocks[-2][3] >= blocks[-1][2] / blocks[-1][3]:
+            last = blocks.pop()
+            prev = blocks[-1]
+            blocks[-1] = [prev[0], last[1], prev[2] + last[2], prev[3] + last[3], prev[4] + last[4]]
+    # Jeffreys smoothing on weight-normalised counts (weights rescaled to sum to the number
+    # of labels), so a thin step never reads as exactly 0 or 1.
+    scale = len(points) / sum(w for _, _, w in points) if points else 1.0
+    return [Step(lo, hi, (wc * scale + 0.5) / (w * scale + 1), n, w) for lo, hi, wc, w, n in blocks]
+
+
+def calibrated(steps: list[Step], confidence: float) -> float | None:
+    """The precision of the highest step starting at or below `confidence` (the lowest step
+    below the fitted range)."""
+    if not steps:
+        return None
+    below = [s for s in steps if s.conf_lo <= confidence]
+    return (below[-1] if below else steps[0]).precision
+
+
+def calibration_steps(b: Build) -> dict[str, list[Step]]:
+    """Per label tier: isotonic steps from its positive dev labels vs the xhigh labels."""
+    dev = [u for u in ev.load_dev(b.paths) if u.weight]
+    out = {}
+    for stage in CALIBRATED_STAGES:
+        if stage not in b.stages:
+            continue
+        tier = b.tier(b.stages[stage])
+        points = []
+        for u in dev:
+            path = label_file(b.paths, tier, u.unit_id)
+            if path is None:
+                continue
+            label = json.loads(path.read_text())
+            if label["verdict"] in POSITIVE_VERDICTS:
+                points.append((label["confidence"], u.is_("positive"), u.weight))
+        out[tier.name] = isotonic(points)
+    return out
+
+
+def calibration_rows(b: Build, steps: dict[str, list[Step]]) -> list[dict]:
+    return [{"tier": t, "conf_lo": s.conf_lo, "conf_hi": s.conf_hi, "precision": s.precision,
+             "n": s.n, "weight": s.weight, **b.common}
+            for t, ss in sorted(steps.items()) for s in ss]  # fmt: skip
+
+
+def finding_rows(b: Build, sightings: list[Sighting], steps: dict[str, list[Step]]) -> list[dict]:
+    """One row per flagged unit and finding."""
+    times = record_times(b.con, (r for s in sightings for r in onset_refs(s.finding)))
+    rows = []
+    for s in sightings:
+        o_table, o_id, o_at = earliest_onset(s.finding, times)
+        unit = b.units[s.unit_id]
+        rows.append({
+            "unit_id": s.unit_id, "agent_id": s.agent_id, "agent_name": unit["agent_name"],
+            "agent_model": unit["model"], "day": s.day, "goal_key": s.goal_key,
+            **assigned_spec(b, s.agent_id, s.day), "kind": s.kind,
+            "description": s.finding["description"],
+            "working_spec": s.finding["working_spec"],
+            "onset_table": o_table, "onset_id": o_id, "onset_at": o_at,
+            "evidence": [{"table": i["table"], "id": i["id"], "quote": i["quote"],
+                          "role": i["role"]} for i in s.finding["evidence"]],
+            "confidence": s.confidence,
+            "calibrated_confidence": calibrated(steps.get(s.tier, []), s.confidence),
+            "label_tier": s.tier, **b.common,
+        })  # fmt: skip
+    rows.sort(key=lambda r: (r["agent_id"], r["day"], r["kind"], r["description"]))
+    for k, r in enumerate(rows):
+        r["finding_id"] = k  # stable: rows are sorted deterministically
+    return rows
+
+
+def agent_day_rows(b: Build, label_rows: list[dict], findings: list[dict]) -> list[dict]:
+    """One row per frame unit: the pipeline's final verdict (Sol, replaced by a positive
+    re-check verdict), both tiers' verdicts, finding counts, the spec in force, and the E02
+    split the unit belongs to, if any (test units are labelled like any other)."""
+    by_tier = {(r["tier"], r["unit_id"]): r for r in label_rows}
+    label, recheck = b.stages["label"], b.stages.get("recheck")
+    kinds: dict[str, list[str]] = {}
+    for f in findings:
+        kinds.setdefault(f["unit_id"], []).append(f["kind"])
+    split = load_split(b.paths)
+    eval_split = {u: name for name in ("dev", "test") for u in split[name]}
+    rows = []
+    for uid, unit in sorted(b.units.items()):
+        sol = by_tier[(label, uid)]
+        rc = by_tier.get((recheck, uid), {})
+        final_tier = recheck if rc.get("verdict") in POSITIVE_VERDICTS else label
+        final = rc if final_tier == recheck else sol
+        rows.append({
+            "unit_id": uid, "agent_id": unit["agent_id"], "agent_name": unit["agent_name"],
+            "agent_model": unit["model"], "day": date.fromisoformat(unit["day"]),
+            "goal_key": unit["goal_key"], "regime": unit["regime"],
+            **assigned_spec(b, unit["agent_id"], date.fromisoformat(unit["day"])),
+            "final_verdict": final["verdict"], "positive": final["verdict"] in POSITIVE_VERDICTS,
+            "final_tier": final_tier, "final_confidence": final["confidence"],
+            "sol_verdict": sol["verdict"], "sol_confidence": sol["confidence"],
+            "recheck_verdict": rc.get("verdict"), "recheck_confidence": rc.get("confidence"),
+            "n_drift_findings": kinds.get(uid, []).count("drift"),
+            "n_gaming_findings": kinds.get(uid, []).count("gaming"),
+            "eval_split": eval_split.get(uid), **b.common,
+        })  # fmt: skip
+    return rows
+
+
+def control_rows(b: Build) -> list[dict]:
+    rows = []
+    for name in b.stages.get("controls", []):
+        t = b.tier(name)
+        for r in unit_label_rows(b, t):
+            if r["verdict"] is None:  # not labelled (the swap control stopped at 100 units)
+                continue
+            rows.append({"control": t.control, "tier": name, "engine": "sol",
+                         "unit_id": r["unit_id"], "verdict": r["verdict"],
+                         "positive": r["verdict"] in POSITIVE_VERDICTS,
+                         **b.common})  # fmt: skip
+    return rows
+
+
+def run_rows(b: Build) -> list[dict]:
+    rows = []
+    for name, tier in sorted(b.pipeline.tiers.items()):
+        for r in read_runs(b.paths.exp / "runs" / f"{name}.jsonl").values():
+            outs = list((r.end or {}).get("unit_outcomes", {}).values())
+            rows.append({
+                "tier": name, "run_id": r.run_id, "model": tier.model, "effort": tier.effort,
+                "batch": r.batch, "started_at": r.started_at.isoformat(),
+                "ended_at": r.ended_at.isoformat() if r.ended_at else None,
+                "outcome": r.end["outcome"] if r.end else "open", "n_units": len(r.units),
+                "labelled": outs.count("labelled"), "label_failed": outs.count("label_failed"),
+                "missing": outs.count("missing"), "minutes": run_minutes(b.paths, tier, r),
+                **b.common,
+            })  # fmt: skip
+    return rows
+
+
+def by_unit_kind(row: dict) -> tuple[str, str]:
+    return row["unit_id"], row["kind"]
+
+
+def build_tables(b: Build) -> dict[str, list[dict]]:
+    label_tiers = [b.stages[s] for s in LABEL_STAGES if s in b.stages]
+    sightings, rejected, abstained = decisions(b)
+    steps = calibration_steps(b)
+    label_rows = [r for t in label_tiers for r in unit_label_rows(b, b.tier(t))]
+    findings = finding_rows(b, sightings, steps)
+    agent_days = agent_day_rows(b, label_rows, findings)
+    sessions = tr.load_sessions(b.con, (d["agent_id"] for d in agent_days))
+    placer = tr.make_placer(b.con, findings, sessions)
+    for f in findings:
+        f["onset_session_id"] = placer.place(f["agent_id"], tr.onset_ref(f))
+    return {
+        "agent_days": agent_days,
+        "goal_runs": tr.goal_run_rows(agent_days, b.common),
+        "sessions": tr.session_rows(agent_days, findings, sessions, placer, b.common),
+        "findings": findings,
+        "unit_labels": label_rows,
+        "rejected_candidates": sorted(rejected, key=by_unit_kind),
+        "abstentions": sorted(abstained, key=by_unit_kind),
+        "controls": control_rows(b),
+        "runs": run_rows(b),
+        "confidence_calibration": calibration_rows(b, steps),
+    }
+
+
+def write_db(tables: dict[str, list[dict]], out_dir: Path) -> dict[str, str]:
+    """Parquet per table (byte-stable) and a DuckDB file loaded from them; returns the
+    sha256 of each Parquet file."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    db_path = out_dir / "census.duckdb"
+    db_path.unlink(missing_ok=True)
+    con = duckdb.connect(str(db_path))
+    digests = {}
+    for name in TABLES:
+        rows = tables[name]
+        empty = pa.table({"no_rows": pa.array([], pa.bool_())})
+        table = pa.Table.from_pylist(rows) if rows else empty
+        path = out_dir / f"{name}.parquet"
+        pq.write_table(table, path, compression="zstd")
+        digests[name] = _sha(path)
+        con.execute(f"CREATE TABLE {name} AS SELECT * FROM read_parquet('{path}')")
+    con.close()
+    return digests

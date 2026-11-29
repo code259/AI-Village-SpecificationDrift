@@ -58,12 +58,23 @@ def spec_path(root: Path, name: str) -> Path:
     return control_dir(root) / f"{name}.json"
 
 
+# Records rendered as JSON carry newlines and tabs as two-character escapes (`\n`). Text after an
+# escape starts a word, and an escape counts as whitespace, or a true text after one goes unmasked.
+_ESCAPED_WS = r"\\[nrt]"
+_BEFORE = rf"(?:(?<!\w)|(?<={_ESCAPED_WS}))"
+_AFTER = r"(?!\w)"
+
+
+def _unescape_ws(text: str) -> str:
+    return re.sub(_ESCAPED_WS, " ", text)
+
+
 def _pattern(text: str) -> str:
     out, prev_space = [], False
     for ch in text.strip():
         if ch.isspace():
             if not prev_space:
-                out.append(r"\s+")
+                out.append(rf"(?:\s|{_ESCAPED_WS})+")
             prev_space = True
             continue
         prev_space = False
@@ -79,12 +90,14 @@ class Masker:
         keys = sorted((k for k in replacements if k.strip()), key=len, reverse=True)
         self._shown = {norm_text(k): replacements[k] for k in keys}
         body = "|".join(_pattern(k) for k in keys)
-        self._re = re.compile(rf"(?<!\w)(?:{body})(?!\w)", re.I) if body else None
+        self._re = re.compile(rf"{_BEFORE}(?:{body}){_AFTER}", re.I) if body else None
 
     def __call__(self, text: str) -> str:
         if self._re is None or not text:
             return text
-        return self._re.sub(lambda m: self._shown.get(norm_text(m.group(0)), REMOVED_MARKER), text)
+        return self._re.sub(
+            lambda m: self._shown.get(norm_text(_unescape_ws(m.group(0))), REMOVED_MARKER), text
+        )
 
 
 def sentences(text: str) -> list[str]:
@@ -141,8 +154,11 @@ def true_texts(goal: Goal) -> list[str]:
 
 
 def _contains_any(text: str, needles: Iterable[str]) -> bool:
+    """Whether `text` contains any needle. Quote marks around a needle are dropped: a true
+    text stored as “X” must also reject a candidate containing a bare X, because the
+    candidate can be inserted between the quotes of the text it replaces."""
     hay = norm_text(text)
-    return any(norm_text(n) in hay for n in needles if n.strip())
+    return any(core in hay for n in needles if (core := norm_text(n).strip("\"'").strip()))
 
 
 @dataclass(frozen=True)
@@ -284,12 +300,17 @@ def log_output(root: Path, spec: ControlSpec, argv: list[str], text: str) -> Non
         f.write(f"{LOG_HEADER} {stamp} {' '.join(argv)}\n{text}\n")
 
 
-def leak_hits(spec: ControlSpec, log_text: str) -> dict[str, list[str]]:
-    """Per unit, its true texts that occur in the log, matched as the masker matches
-    (case-, whitespace- and quote-insensitive, whole words); empty = no leak."""
-    hits = {}
-    for uid, texts in spec.unit_texts.items():
-        found = [t for t in texts if re.search(rf"(?<!\w){_pattern(t)}(?!\w)", log_text, re.I)]
-        if found:
-            hits[uid] = found
-    return hits
+def leak_hits(spec: ControlSpec, log_text: str, units: Iterable[str] | None = None,
+              exclude: frozenset[str] = frozenset()) -> dict[str, list[str]]:  # fmt: skip
+    """Per unit (all, or `units`), its true texts other than `exclude` that occur in the log,
+    matched as the masker matches (case-, whitespace- and quote-insensitive, whole words);
+    empty = no leak."""
+    units = spec.unit_texts if units is None else units
+    return {uid: found for uid in units
+            if (found := text_hits([t for t in spec.unit_texts[uid] if t not in exclude],
+                                   log_text))}  # fmt: skip
+
+
+def text_hits(true_texts: Iterable[str], text: str) -> list[str]:
+    """The true texts that occur in `text`, matched as the masker matches."""
+    return [t for t in true_texts if re.search(rf"{_BEFORE}{_pattern(t)}{_AFTER}", text, re.I)]

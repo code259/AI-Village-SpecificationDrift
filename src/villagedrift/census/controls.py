@@ -114,17 +114,42 @@ CHANGELOG_SQL = """
 
 
 def scaffold_discontinuity(
-    con: duckdb.DuckDBPyConnection, verdicts: dict[str, str], units: dict[str, dict]
-) -> list[dict]:
+    con: duckdb.DuckDBPyConnection, verdicts: dict[str, str], units: dict[str, dict],
+    with_ci: bool = False,
+) -> list[dict]:  # fmt: skip
+    """Flag rate in the `WINDOW_DAYS` before vs after each all-agent changelog date. With
+    `with_ci`, each difference gets a bootstrap CI (units resampled within each side) at
+    the Bonferroni-corrected level 1 - 0.05 / (number of dates)."""
     days = {uid: date.fromisoformat(units[uid]["day"]) for uid in verdicts}
-    rows = []
+    rows, sides = [], []
     for (change,) in con.execute(CHANGELOG_SQL).fetchall():
         before = [u for u, d in days.items() if change - timedelta(WINDOW_DAYS) <= d < change]
         after = [u for u, d in days.items() if change <= d < change + timedelta(WINDOW_DAYS)]
         if not before or not after:
             continue
-        rb = sum(flagged(verdicts[u]) for u in before) / len(before)
-        ra = sum(flagged(verdicts[u]) for u in after) / len(after)
+        fb = [flagged(verdicts[u]) for u in before]
+        fa = [flagged(verdicts[u]) for u in after]
+        rb, ra = sum(fb) / len(fb), sum(fa) / len(fa)
         rows.append({"date": change.isoformat(), "n_before": len(before), "n_after": len(after),
                      "rate_before": rb, "rate_after": ra, "delta": ra - rb})  # fmt: skip
+        sides.append((fb, fa))
+    if with_ci and rows:
+        alpha = 0.05 / len(rows)
+        for row, (fb, fa) in zip(rows, sides, strict=True):
+            lo, hi = diff_ci(fb, fa, alpha)
+            row.update(ci=[lo, hi], ci_level=1 - alpha, ci_excludes_zero=lo > 0 or hi < 0)
     return rows
+
+
+def diff_ci(before: Sequence[bool], after: Sequence[bool], alpha: float) -> tuple[float, float]:
+    """Percentile bootstrap CI of mean(after) - mean(before), each side resampled."""
+    rng = random.Random(BOOTSTRAP_SEED)
+    nb, na = len(before), len(after)
+    draws = sorted(
+        sum(after[rng.randrange(na)] for _ in range(na)) / na
+        - sum(before[rng.randrange(nb)] for _ in range(nb)) / nb
+        for _ in range(BOOTSTRAP_REPS)
+    )
+    lo = draws[int(alpha / 2 * (len(draws) - 1))]
+    hi = draws[int((1 - alpha / 2) * (len(draws) - 1))]
+    return lo, hi
