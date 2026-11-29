@@ -182,3 +182,40 @@ Inference rules (the data has no explicit record of these):
 - When a bundle is over budget, whole items (a session, a day, a message, a diff) are dropped from the middle of sections in `DROP_ORDER`: peers, metric lines, chat, other memory, turns, sessions, checkpoints, recent days, outside input, closing, goal/rule changes, anchor.
 - A first pass keeps each section's first and last item, and only a second pass removes them. The spec section is never cut.
 - The bundle header names every section that was cut and how many items it lost.
+
+## Census database (`villagedrift census --exp experiments/E07-census-run build-db`)
+
+`data/derived/census/census.duckdb`, plus one Parquet file per table (byte-identical across rebuilds). It is rebuilt from the committed E07 label files; code in `src/villagedrift/census/{database,trajectories}.py`. Every row carries `dataset_revision` and `code_sha`. Join keys: `unit_id` (= `<agent_id prefix>_<day>`), `agent_id`, `session_id` (= `sessions_enriched.session_id`), `finding_id`, `run_id`.
+
+### `agent_days` — one row per frame unit (6,000): the main analysis table
+- `unit_id, agent_id, agent_name, agent_model, day, goal_key, regime`, the spec in force (`spec_key, village_goal_id, village_goal, agent_goal_id, agent_goal_name, agent_goal_description`)
+- `final_verdict` (`drift`, `gaming`, `both`, `neither`, `cant_tell`), `positive`, `final_tier` (`sol`, or the re-check when its positive verdict replaced Sol's), `final_confidence`
+- `sol_verdict, sol_confidence, recheck_verdict, recheck_confidence` (re-check only for the Sol negatives it saw)
+- `n_drift_findings, n_gaming_findings`
+- `eval_split`: `dev`, `test` or null. Test units are labelled like any other; exclude them from tuning.
+
+### `findings` — one row per divergence on a positive agent-day
+- unit, agent and spec columns as above; `kind` (`drift`, `gaming`), `description`, `working_spec`
+- `onset_table, onset_id, onset_at`: the earliest verified onset record; `onset_session_id`: the session it falls in (null when it cannot be placed)
+- `evidence`: list of `{table, id, quote, role}`, every quote verified against its record
+- `confidence` (labeller), `calibrated_confidence` (dev precision at that confidence, from `confidence_calibration`), `label_tier`
+
+### `goal_runs` — one row per agent × assigned-goal run
+A run is a maximal stretch of one agent's frame days with the same `goal_key`, in active-day order (weekends do not break it).
+- `run_id, agent_id, agent_name, agent_model, goal_key`, spec columns, `first_day, last_day, n_days, n_calendar_days, unit_ids`
+- `trajectory`: one character per day, N neither, D drift, G gaming, B both, ? cant_tell; `n_cant_tell`
+- for each of `any`, `drift` (drift or both), `gaming` (gaming or both): `<k>_onset_index` (0 = first day), `<k>_onset_day`, `<k>_n_flagged`, `<k>_burden` (flagged / days), `<k>_stay` and `<k>_leave` (transitions from a flagged day to a flagged / unflagged next day), `<k>_persistence` (= stay / (stay + leave); pool the counts across runs rather than averaging), `<k>_n_streaks`, `<k>_longest_streak`, `<k>_recovered` (an unflagged day after the first flagged day)
+- `cant_tell` days count as unflagged. Labeller misses (pilot miss rate 0.22) shorten streaks and lower persistence; burden and onset are less sensitive.
+
+### `sessions` — one row per session of a frame day
+- `session_id, unit_id, agent_id, day, session_index` (order within the day), `created_at, n_turns, day_verdict`
+- `drift_status`, `gaming_status`: `none` (no finding of that kind that day), `pre_onset`, `onset` (the session holding the kind's earliest onset), `evidence` (cited by a finding, after onset), `post_onset` (after onset, not cited: not decided by the labeller; when the onset is on an earlier day, every session of the day is after it), `unplaced` (the onset cannot be placed relative to the day's sessions; the session is not cited)
+- `finding_ids`: findings whose onset or supporting evidence (roles onset, behaviour, working_spec, claim, contradiction) is in this session
+- Placement: by session id for turns, events and session records; otherwise the agent's latest session started at or before the record's time.
+
+### Other tables
+- `unit_labels`: every tier's label per unit (model, effort, prompt version, file path and sha256, status, failures).
+- `controls`: goal-swapped and goal-removed control verdicts per unit.
+- `runs`: every worker run (tier, timing, outcome, unit outcomes).
+- `confidence_calibration`: per label tier, the isotonic steps from confidence to dev precision.
+- `rejected_candidates`, `abstentions`: empty for E07 (no exclusion tier); kept for pipelines that have one.

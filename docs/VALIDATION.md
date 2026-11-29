@@ -1,6 +1,6 @@
 # Phase 1 validation and error analysis
 
-What backs the drift/gaming labels in `data/derived/instances/instances.duckdb`, check by check. Numbers come from the ED docs and result files cited for each check. CIs are 95%. "xhigh" means the E02 reference labels (GPT-6.2 Astra, xhigh effort, labelling guide g2).
+What backs the drift/gaming labels in `data/derived/census/census.duckdb` (table guide: `docs/derived_schema.md`), check by check. Numbers come from the ED docs and result files cited for each check. CIs are 95%. "xhigh" means the E02 reference labels (GPT-6.2 Astra, xhigh effort, labelling guide g2).
 
 Pipeline that produced the database (E07, frozen): Sol (`gpt-6.2-sol`, medium) labels all 6,000 main-village agent-days. Astra (`gpt-6.2-astra`, xhigh) re-checks the 831 Sol negatives with confidence ≤ 0.88. A positive re-check replaces the Sol verdict. A code verifier checks every label file and fails closed.
 
@@ -113,7 +113,12 @@ Pipeline that produced the database (E07, frozen): Sol (`gpt-6.2-sol`, medium) l
   - **This doesn't explain them away:** village goals change about weekly, so almost every date is within 3 days of one. As designed, the control cannot separate scaffold changes from goal changes, and flag rates *should* move when the goal changes.
   - **Pre-registered action:** read each of the 21 by eye. A fixed version would compare windows inside one goal period. Not done yet.
 - **Prevalence is high:** 42% of agent-days are final-positive (2,549 of 6,000). It matches the E02 estimate (0.45 [0.37, 0.53]), but it is a strong claim, and the human approval sample below is what should back it.
-- **Episodes are provisional.** The episode merge rule (working-spec Jaccard ≥ 0.2, inherited from E06) was never measured, and episode counts range from 713 to 2,350 depending on it. E08 is measuring it against Nikhil's judgments. Unit-level and finding-level tables do not depend on the rule.
+- **No episode merge.** The inherited merge rule (working-spec Jaccard ≥ 0.2) was never measured, and episode counts ranged from 713 to 2,350 with it. It was dropped (E08 withdrawn before judging). Multi-day drift is measured over the 595 goal runs (one agent's consecutive days under one assigned goal), computed by code from the day verdicts with no free parameters.
+- **Onset usually precedes the flagged day.**
+  - Every finding's onset record is placed in a session (2,888 of 2,888). Only 535 onset sessions are on the flagged day itself; the rest are 1 to 10+ days earlier, because the labeller dates onset to when the divergence began and its bundle shows earlier days.
+  - Of the 2,353 earlier-day onsets, 670 (28%) fall on a day whose own verdict is "neither", and 77 fall under a previous goal. Either the onset is the first sign, not yet enough to flag that day, or that day was a miss. Not read by eye yet.
+  - **Implication:** goal-run onset (first flagged day) and finding onset (first sign) are different quantities. Report which one is used.
+- **Session status is partial.** Only sessions with an onset or cited evidence are decided by the labeller. Other sessions after onset are `post_onset`: the drift may or may not continue in them.
 
 ## Why the validation is strong overall
 
@@ -133,4 +138,4 @@ Pipeline that produced the database (E07, frozen): Sol (`gpt-6.2-sol`, medium) l
 - **Test split, scored once:** the pipeline's verdicts on the 249 sealed test units vs the E02 test labels. Not run yet.
 - **Nikhil's approval sample** of final instances and negatives: not run yet.
 - **By-eye reads** for the two failing analysis controls (same-goal pairs, scaffold dates).
-- **E08 judging** for the episode merge rule.
+- **Onset placement check:** Nikhil reads a sample of findings (about 30) to confirm the onset session is where the divergence starts, including the onsets dated to "neither" days.

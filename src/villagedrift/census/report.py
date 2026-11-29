@@ -17,8 +17,6 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-import pyarrow.parquet as pq
-
 from villagedrift import control
 from villagedrift.census import controls
 from villagedrift.census.calibration import after_recheck, tier_verdicts
@@ -302,9 +300,6 @@ def funnel_report(ctx: Context, stages: dict) -> dict:
         (ctx.paths.exp / "candidates" / f"{stages['recheck']}.json").read_text()
     )["units"]
     final = after_recheck(sol, recheck)
-    db = ctx.paths.root / "data" / "derived" / "instances" / "instances.parquet"
-    positives = {u for u, v in final.items() if is_pos(v)}
-    episodes = _episode_counts(db, positives) if db.exists() else None
     return {
         "frame": len(ctx.units),
         "sol_labelled": len(sol),
@@ -315,19 +310,7 @@ def funnel_report(ctx: Context, stages: dict) -> dict:
         "recheck_positive": sum(map(is_pos, recheck.values())),
         "final_positive_units": sum(map(is_pos, final.values())),
         "final_verdicts": dict(Counter(final.values())),
-        "episodes": episodes,
     }
-
-
-def _episode_counts(db: Path, positives: set[str]) -> dict | None:
-    """Episode counts, or None when the database was not built from these labels (its
-    episodes do not cover exactly the final positive units): run `census build-db` first."""
-    rows = pq.read_table(db, columns=["kind", "n_units", "unit_ids"]).to_pylist()
-    if {u for r in rows for u in r["unit_ids"]} != positives:
-        return None
-    return {"total": len(rows), "by_kind": dict(Counter(r["kind"] for r in rows)),
-            "units_in_episodes": len(positives),
-            "sightings": sum(r["n_units"] for r in rows)}  # fmt: skip
 
 
 PARTS = {"pilot": pilot_report, "controls": controls_report, "funnel": funnel_report}
