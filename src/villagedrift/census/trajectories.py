@@ -22,8 +22,10 @@ behaviour, working_spec, claim, contradiction) are placed in a session: directly
 for turns, events and session records, otherwise as the agent's latest session started at or
 before the record's time. Per session of a frame day and per kind, `status` is `none` (no finding
 of that kind that day), `pre_onset`, `onset`, `evidence` (cited, after onset) or `post_onset`
-(after onset, not cited: the labeller did not decide these sessions). When the onset record falls
-outside the day's sessions, sessions are `evidence` or `unplaced`.
+(after onset, not cited: the labeller did not decide these sessions). The labeller dates onset to
+when the divergence began, often an earlier day (its bundle shows prior days); then every session
+of the day is after onset. `unplaced` (not cited) remains only when the onset cannot be placed or
+falls after the day's first session without matching one of them.
 """
 
 from __future__ import annotations
@@ -183,14 +185,18 @@ def make_placer(con: duckdb.DuckDBPyConnection, findings: list[dict],
     return Placer(sessions, direct_sessions(con, refs), record_times(con, refs))
 
 
-def kind_status(order: dict[str, int], onset: str | None, cited: set[str], sid: str) -> str:
-    """One session's status for one kind on a flagged day (see module docstring)."""
+def kind_status(order: dict[str, int], onset: str | None, earlier: bool, cited: set[str],
+                sid: str) -> str:  # fmt: skip
+    """One session's status for one kind on a flagged day (see module docstring). `earlier`:
+    the onset falls before the day's first session, so every session is after it."""
     if onset in order:
         if sid == onset:
             return "onset"
         if order[sid] < order[onset]:
             return "pre_onset"
-    return "evidence" if sid in cited else ("post_onset" if onset in order else "unplaced")
+    elif not earlier:
+        return "evidence" if sid in cited else "unplaced"
+    return "evidence" if sid in cited else "post_onset"
 
 
 def session_rows(agent_days: list[dict], findings: list[dict], sessions: list[Session],
@@ -211,6 +217,8 @@ def session_rows(agent_days: list[dict], findings: list[dict], sessions: list[Se
             fs = [f for f in by_unit.get(d["unit_id"], []) if f["kind"] == kind]
             first = min(fs, key=lambda f: (f["onset_at"] is None, f["onset_at"]), default=None)
             onset = placer.place(d["agent_id"], onset_ref(first)) if first else None
+            earlier = bool(first and here and first["onset_at"] is not None
+                           and first["onset_at"] < here[0].created_at)  # fmt: skip
             cited = set()
             for f in fs:
                 placed = {placer.place(d["agent_id"], r) for r in [onset_ref(f), *support_refs(f)]}
@@ -218,7 +226,8 @@ def session_rows(agent_days: list[dict], findings: list[dict], sessions: list[Se
                 for sid in placed & order.keys():
                     ids_in[sid].append(f["finding_id"])
             status_of[kind] = {
-                sid: kind_status(order, onset, cited, sid) if fs else "none" for sid in order
+                sid: kind_status(order, onset, earlier, cited, sid) if fs else "none"
+                for sid in order
             }
         for s in here:
             rows.append({

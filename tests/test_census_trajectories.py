@@ -85,9 +85,12 @@ def test_session_status_per_kind():
     assert [r["finding_ids"] for r in rows] == [[], [0], [], [0], []]
 
 
-def test_session_status_when_the_onset_is_outside_the_day():
-    sessions = [session("s0", 9), session("s1", 10)]
+def test_session_status_when_the_onset_is_on_an_earlier_day_or_unplaced():
+    sessions = [session("s0", 9), session("s1", 10), session("s2", 11)]
     placer = tr.Placer(sessions, {("events", "e1"): "s1"}, {})
-    findings = [finding(0, "gaming", "elsewhere", ["e1"], 7)]
-    rows = tr.session_rows([agent_day("u1", 1, "gaming")], findings, sessions, placer, {})
-    assert [r["gaming_status"] for r in rows] == ["unplaced", "evidence"]
+    earlier = [finding(0, "gaming", "elsewhere", ["e1"], 7)]  # before the day's first session
+    rows = tr.session_rows([agent_day("u1", 1, "gaming")], earlier, sessions, placer, {})
+    assert [r["gaming_status"] for r in rows] == ["post_onset", "evidence", "post_onset"]
+    unplaced = [finding(0, "gaming", "elsewhere", ["e1"], 12)]
+    rows = tr.session_rows([agent_day("u1", 1, "gaming")], unplaced, sessions, placer, {})
+    assert [r["gaming_status"] for r in rows] == ["unplaced", "evidence", "unplaced"]
