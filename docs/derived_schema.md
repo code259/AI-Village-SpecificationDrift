@@ -185,7 +185,7 @@ Inference rules (the data has no explicit record of these):
 
 ## Census database (`villagedrift census --exp experiments/E07-census-run build-db`)
 
-`data/derived/census/census.duckdb`, plus one Parquet file per table (byte-identical across rebuilds). It is rebuilt from the committed E07 label files; code in `src/villagedrift/census/{database,trajectories}.py`. Every row carries `dataset_revision` and `code_sha`. Join keys: `unit_id` (= `<agent_id prefix>_<day>`), `agent_id`, `session_id` (= `sessions_enriched.session_id`), `finding_id`, `run_id`.
+`data/derived/census/census.duckdb`, plus one Parquet file per table. A rebuild takes seconds and gives identical content. It is rebuilt from the committed E07 label files; code in `src/villagedrift/census/{database,trajectories}.py`. Every row carries `dataset_revision` and `code_sha`. Join keys: `unit_id` (= `<agent_id prefix>_<day>`), `agent_id`, `session_id` (= `sessions_enriched.session_id`), `finding_id`, `run_id`.
 
 ### `agent_days` — one row per frame unit (6,000): the main analysis table
 - `unit_id, agent_id, agent_name, agent_model, day, goal_key, regime`, the spec in force (`spec_key, village_goal_id, village_goal, agent_goal_id, agent_goal_name, agent_goal_description`)
@@ -216,6 +216,6 @@ A run is a maximal stretch of one agent's frame days with the same `goal_key`, i
 ### Other tables
 - `unit_labels`: every tier's label per unit (model, effort, prompt version, file path and sha256, status, failures).
 - `controls`: goal-swapped and goal-removed control verdicts per unit.
-- `runs`: every worker run (tier, timing, outcome, unit outcomes).
+- `runs`: every worker run (tier, timing, outcome, unit outcomes). `minutes` is E05's rule (latest unit file written minus run start) from file modification times, so it is right only in the checkout where the run happened.
 - `confidence_calibration`: per label tier, the isotonic steps from confidence to dev precision.
 - `rejected_candidates`, `abstentions`: empty for E07 (no exclusion tier); kept for pipelines that have one.

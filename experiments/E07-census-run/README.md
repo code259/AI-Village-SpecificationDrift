@@ -95,8 +95,40 @@ Status: **sections 1–4 frozen 2026-11-23** (drafted in E06; one change at free
 <!-- Everything above is frozen before running (E07 freezes it). -->
 
 ## Results
+Files: `results/pilot.json`, `results/funnel.json`, `results/controls.json`, `controls/*-audit.json`; database `data/derived/census/census.duckdb` (built by code 46037f54; tables in `docs/derived_schema.md`).
+
+- **Pilot gate: PASS** (300 units; blind Astra xhigh review of all 131 final positives and 60 of 169 final negatives).
+  - Precision 0.86 [0.79, 0.91] (bars: ≥ 0.76, lower bound ≥ 0.70).
+  - 11 of 60 sampled negatives reviewed positive (0.18 [0.11, 0.30]); estimated miss rate 0.22 (bar ≤ 0.24).
+  - Disagreements: 18 false positives (9 drift-only and 9 gaming-only final positives reviewed `neither`).
+- **Census:** 6,000 of 6,000 units labelled by Sol, 0 fail-closed; 1,989 Sol positives.
+  - Re-check: 831 Sol negatives with confidence ≤ 0.88 sent, 831 labelled, 560 positive.
+  - Final verdicts: neither 3,440, drift 1,699, gaming 511, both 339, cant_tell 11; 2,549 positive units (42%), 2,888 findings.
+- **Controls:**
+
+  | control | n | result | bar | pass |
+  |---|---|---|---|---|
+  | Sol goal-swapped | 100 | drift rate 0.23 → 0.64, paired diff +0.41 [0.30, 0.51] | CI lower bound > 0 | yes |
+  | Sol goal-removed | 300 | 26% of verdicts change; drift rate 0.25 → 0.08 | ≥ 15% change and rate shift > 0.03 | yes |
+  | No-claim units | 176 vs 5,824 | gaming rate 0.028 vs 0.145 (ratio 0.20) | ≤ 0.25× | yes |
+  | Same-goal pairs | 15,770 pairs, 61 goals | co-flag ratio 1.65 [1.38, 2.03] | upper bound < 2 | no |
+  | Scaffold discontinuities | 103 dates | 21 dates with a Bonferroni CI excluding 0, all within 3 days of a village goal change | no date with a jump | no |
+  | GLiDE swapped / removed | 0 | not run (Deviation) | — | — |
+
+- **Control leak audit** (`census control-audit`, run after the controls; every ok worker's CLI log grepped for its own units' true goal texts):
+  - Swapped: 100 of 100 logs read; 3 hits (1 "Press baron" typed by the worker in a query, guessed from the agent's repo slug; 2 "Pick your own goal!" from `docs/derived_schema.md`, which the worker opened).
+  - Removed: 300 of 300 logs read; 6 hits (1 "Press baron", same cause; 4 "Pick your own goal!", same doc; 1 "Author" as an ordinary word).
+  - Units whose true goal text is in the brief or guide, left out: swapped +0.37 [0.26, 0.48], n = 92; removed 26% change, 0.25 → 0.09, n = 268. Both still pass.
+- **Verifier and infra:** 0 fail-closed in every tier; 1 Sol first-attempt verifier failure, fixed on retry. Infra outcomes (retried, no unit lost): Sol 120 errors, 12 rate limits, 3 timeouts, 2 abandoned; re-check 2 errors.
+- **Database:** agent_days 6,000; findings 2,888; goal_runs 595 (342 with a flagged day, 253 with two or more); sessions 148,900; unit_labels 6,831; controls 400; runs 2,120.
+  - Goal runs (any flag): pooled persistence 0.81 (drift 0.80, gaming 0.59); 64% of flagged runs have an unflagged day after the first flagged one; median first flagged day index 1 [0, 2].
+  - Finding onsets: 2,888 of 2,888 placed in a session; 535 on the flagged day itself, the rest 1 to 10+ days earlier; 670 of the earlier ones on days whose own verdict is `neither`, 77 under a previous goal.
 
 ## Interp
+- Against the frozen implications: the pilot passes; the swap control raises drift flags and the removal control moves verdicts; the no-claim control passes. The same-goal-pairs and scaffold controls fail. Merged episodes were not built (Deviation: goal runs and sessions instead).
+- By the frozen rule, a failed control does not stop the run: the units it bears on are read by eye before any trend claim. Not done yet.
+- The scaffold control as built cannot separate scaffold changes from village goal changes (goals change about weekly; all 21 dates are within 3 days of one).
+- Still open before trend claims: the test split scored once; Nikhil's approval sample (the family caveat stands until then); the by-eye reads for the two failing controls; an onset-placement read.
 
 ## Deviations
 
@@ -153,3 +185,4 @@ During the run:
 - **Control mode briefly off during control-swapped (~23:08 UTC; infra).** When the coordinator stopped the control chain, its exit trap ran `control-off` while two control-swapped workers (r0082, r0083) were in flight, so for about 15 s their tools served unmasked data. Control mode was re-enabled at 23:08:28 and both workers were killed. Their runs were closed as `abandoned`, and r0082's label (`cf0b4027_2026-02-26`) was moved to `controls/discarded-control-swapped-v3-control-off/` and is never used. Fresh runs under control mode relabelled both units. No other run was in flight during the window: r0084 ended at 23:08:13, before the kill.
 - **Funnel episode counts at 21:34 UTC (2026-11-25) were stale.** `results/funnel.json` read the E06 database, which `census build-db` had not yet rebuilt. Found while checking the funnel; the funnel now reads only unit-level counts.
 - **No episode merge; goal runs and sessions instead (Nikhil, 2026-11-28).** Setup's "merged into episodes by `build-db` (E06 merge rule)" and the expected "few hundred merged episodes" are replaced. The merge rule was never measured (E08, withdrawn) and its episode count ranged 713–2,350 with the threshold. `build-db` now writes `goal_runs` (one row per agent × assigned-goal run: trajectory, onset, burden, persistence, streaks, recovery) and `sessions` (one row per session of a frame day: drift/gaming status relative to the placed onset), plus `onset_session_id` on each finding. Unit labels, findings, the pilot gate and the controls are unchanged. The database moved to `data/derived/census/census.duckdb`.
+- **Control leak audit made a committed command after the run (2026-11-28; analysis only).** The per-worker re-check of control logs was first done with a scratch script. `census control-audit` now does it from the committed code: it greps every ok worker's CLI log for its own units' true goal texts, leaves out texts that occur in the brief or guide, lists the other hits for a by-eye read, and recomputes the control without the units whose true text is in the brief or guide. The scratch script had also treated "Pick your own goal!" as guide text; the command does not (the guide has it without the "!"), so its sensitivity n is 92 / 268 rather than 90 / 264. No pass/fail changes.

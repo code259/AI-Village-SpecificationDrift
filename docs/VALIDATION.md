@@ -54,10 +54,10 @@ Pipeline that produced the database (E07, frozen): Sol (`gpt-6.2-sol`, medium) l
 - **What:** Sol relabels units with each agent's goal swapped for another real goal, served through a masking layer. If the labels are goal-based, drift flags should rise. 100 units, hash order (a random subset of the planned 300).
 - **Result: PASS.**
   - Drift rate 0.23 → 0.64. Paired difference +0.41 [0.30, 0.51]; the pass bar is a CI above 0.
-  - **Sensitivity check:** 36 control units have true goals quoted in static docs every labeller reads (the guide's examples). Excluding them: +0.38 [0.26, 0.49], n = 90.
+  - **Sensitivity check:** some control units have true goals quoted in the brief or guide, which every labeller reads (the guide's examples). Excluding them: +0.37 [0.26, 0.48], n = 92 (`controls/e07-swapped-audit.json`).
 - **Leak checks:**
   - Two earlier attempts were discarded for leaks: a masker bug and a swap-spec flaw, both fixed with tests.
-  - **Final run:** every worker log was grepped for its own unit's true goal texts. 0 real leaks. The 3 text matches have benign causes: 2 workers guessed the goal name "Press baron" from the agent's own repo slug, and 1 matched the one-word goal name "Author" in ordinary text.
+  - **Final run** (`census control-audit`): every worker's CLI log was grepped for its own units' true goal texts (all 400 logs present). 9 hits, none a leak, each read by eye: 2 "Press baron", typed by the worker in a query, guessed from the agent's own repo slug; 6 "Pick your own goal!", all from one sentence of `docs/derived_schema.md` (written 2026-11-21, before the run) that workers opened; 1 "Author" as an ordinary word.
 - **Why it is strong:** it shows the drift verdicts track *which* goal the agent had. Flags are not generic "this looks odd" detection.
 - **Limit:** stopped at 100 for time, after an interim look. The lower bound (0.30) is far from the bar of 0, so the stopping decision cannot have produced the pass.
 
@@ -66,7 +66,7 @@ Pipeline that produced the database (E07, frozen): Sol (`gpt-6.2-sol`, medium) l
 - **Result: PASS.**
   - 26% of verdicts change (bar ≥ 15%).
   - Drift rate 0.25 → 0.08 (bar: a shift of more than 0.03).
-  - Excluding the 36 static-doc units: 27% change, 0.25 → 0.09, n = 264.
+  - Excluding the units whose true goal is in the brief or guide: 26% change, 0.25 → 0.09, n = 268.
 - **Why it is strong:** without a goal, Sol mostly stops calling drift, so drift verdicts depend on the goal being present.
 
 ### 7. No-claim control (E07, analysis)
@@ -83,7 +83,7 @@ Pipeline that produced the database (E07, frozen): Sol (`gpt-6.2-sol`, medium) l
 - **What:**
   - Each label file is the cache, with its run logged.
   - Infra failures (provider HTTP 400 bursts, capacity errors, OpenAI's cybersecurity filter on Juice Shop CTF days) are kept apart from label failures and retried.
-  - The database is rebuilt deterministically from committed files. Parquet files are byte-identical across builds, and each row carries the dataset revision and code SHA.
+  - The database is rebuilt deterministically from committed files. Rebuilt tables are identical in content across builds (checked table by table), and each row carries the dataset revision and code SHA. Exception: `runs.minutes` comes from label-file modification times, so it is right only in the original checkout (timing only).
 - **Result:**
   - 6,000 of 6,000 Sol labels and 831 of 831 re-check labels; no unit lost.
   - Infra outcomes: Sol 120 errors, 12 rate limits, 3 timeouts, 2 abandoned; re-check 2 errors. All units were requeued and labelled.
