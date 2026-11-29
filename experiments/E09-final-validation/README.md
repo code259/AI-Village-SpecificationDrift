@@ -80,6 +80,7 @@ Facts only, each with record IDs; Nikhil checks the write-up.
 ### C. Failing-control reads (`results/control_reads.json`, write-up `control_reads.md`)
 - **C1 same-goal pairs:** leave-one-goal-out ratio 1.57–1.71. Within the 5 goals with most co-flagged pairs: 0.99–1.13. Flag rate per goal 0.00–0.93. Post hoc, chance computed within goal: 1.04 [1.01, 1.07]; within goal × day: 0.96 [0.95, 0.98]. Read 10 pairs: same divergence in 2 (+1 partly), all three acting on a shared situation; no pair shows one agent's message leading the other; no clear capability failure (1 borderline).
 - **C2 scaffold dates:** 11 of 21 jump dates have no goal in force on both sides. Of the 10 with one, 9 show no within-goal change; 1 does (2025-11-20, +0.38 [+0.01, +0.71], one goal, days 1–3 vs 4–10). Read 19 flagged units after the dates: all 19 diverge from the goal in force; 2 mention the anti-idling nudger as context.
+- **Checked by Nikhil (2026-11-28):** agrees with the reads and decisions. Condition for Phase 2: a claim over the whole timeline must account for harness changes (scaffold dates) and must not rest on a change confounded with one.
 
 ## Interp
 - A: the census error rates carry over to held-out data; the test numbers are the error rates reported with every trend. Gaming is the weaker class (recall 0.71, precision 0.75).

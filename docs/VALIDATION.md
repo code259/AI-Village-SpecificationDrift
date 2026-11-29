@@ -142,4 +142,4 @@ Every human review (samples, decisions, results, packet IDs) is listed in `docs/
 
 - **Family caveat:** every verdict and the reference are OpenAI models. The only cross-family evidence is exploratory (E06: Claude Opus agrees with the OpenAI hypothesis at 0.79, κ 0.55, on 41 units). Nikhil's approval sample (below) is the independent check; it passed, within its n.
 - **Nikhil's approval sample (E09 B): PASS.** Positives 37 of 42 approved (0.95 [0.83, 0.99] unsure excluded; 0.88 [0.74, 0.96] unsure as reject; 2 rejects, 3 unsure). Negatives 9 of 9. Onset placed right: yes 29, no 2, unsure 11. Rejects and unsures are listed in `experiments/E09-final-validation/README.md` Results B.
-- **Nikhil's check** of the first-pass control reads (`experiments/E09-final-validation/control_reads.md`).
+- **Nikhil checked the first-pass control reads** (`experiments/E09-final-validation/control_reads.md`, 2026-11-28) and agrees. **Condition for Phase 2:** a trend over the whole timeline accounts for harness changes (`scaffold_events`), so that no claimed change is confounded with one.
