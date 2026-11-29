@@ -56,3 +56,11 @@ def test_within_goal_delta_ignores_composition_shifts():
     assert out["delta"] == 0 and out["n_goals"] == 1 and not out["ci_excludes_zero"]
     jump = fv.within_goal_delta({"g": [False] * 10}, {"g": [True] * 10}, alpha=0.05)
     assert jump["delta"] == 1 and jump["ci_excludes_zero"]
+
+
+def test_stratified_ratio_removes_between_group_base_rate_differences():
+    # goal g: everyone flagged; goal h: no one flagged. Pooled ratio > 1, within-goal = 1.
+    verdicts = {"a": "drift", "b": "drift", "c": "neither", "d": "neither"}
+    groups = [[("a", "b")], [("c", "d")]]
+    assert controls.co_flag_ratio([p for g in groups for p in g], verdicts) == 2.0
+    assert controls.stratified_co_flag_ratio(groups, verdicts) == 1.0

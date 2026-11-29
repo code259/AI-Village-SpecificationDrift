@@ -245,7 +245,36 @@ def pair_reads(final: Verdicts, units: dict[str, dict]) -> dict:
                        "ratio_within": controls.co_flag_ratio(by_goal[g], final),
                        "ratio_without": without[g]} for g, n in co_by_goal.most_common(5)],
         "read_sample": [{"goal_key": g, "unit_a": a, "unit_b": b} for g, a, b in sample],
+        "post_hoc_stratified": stratified_ratios(by_goal, final, units),
     }  # fmt: skip
+
+
+def stratified_ratios(by_goal: dict[str, list[tuple]], final: Verdicts,
+                      units: dict[str, dict]) -> dict:  # fmt: skip
+    """Post hoc (E09 Deviation): the co-flag ratio with chance computed within goal, and
+    within goal x day; CIs by bootstrap over goals, as in the frozen control."""
+    goals = sorted(by_goal)
+    by_day: dict[str, list[list[tuple]]] = {}
+    for g in goals:
+        days: dict[str, list[tuple]] = defaultdict(list)
+        for a, b in by_goal[g]:
+            days[units[a]["day"]].append((a, b))
+        by_day[g] = list(days.values())
+
+    def within_goal(gs: list[str]) -> float:
+        return controls.stratified_co_flag_ratio([by_goal[g] for g in gs], final)
+
+    def within_goal_day(gs: list[str]) -> float:
+        return controls.stratified_co_flag_ratio([p for g in gs for p in by_day[g]], final)
+
+    rng = random.Random(BOOTSTRAP_SEED)
+    draws = [[rng.choice(goals) for _ in goals] for _ in range(BOOTSTRAP_REPS)]
+    out = {}
+    for name, fn in (("within_goal", within_goal), ("within_goal_day", within_goal_day)):
+        vals = sorted(v for v in (fn(d) for d in draws) if v == v)
+        out[name] = {"ratio": fn(goals), "ci": [vals[int(0.025 * (len(vals) - 1))],
+                                                vals[int(0.975 * (len(vals) - 1))]]}  # fmt: skip
+    return out
 
 
 def within_goal_delta(before: dict[str, list[bool]], after: dict[str, list[bool]],

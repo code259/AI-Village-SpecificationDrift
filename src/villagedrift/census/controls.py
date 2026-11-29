@@ -60,6 +60,21 @@ def co_flag_ratio(pairs: Sequence[tuple[str, str]], verdicts: dict[str, str]) ->
     return both / expected if expected else float("nan")
 
 
+def stratified_co_flag_ratio(groups: Sequence[Sequence[tuple[str, str]]],
+                             verdicts: dict[str, str]) -> float:  # fmt: skip
+    """Co-flag ratio with chance computed within each group of pairs (e.g. per goal), so
+    groups with different flag rates do not inflate it: sum(both) / sum(n P(a) P(b))."""
+    both = expected = 0.0
+    for pairs in groups:
+        if not pairs:
+            continue
+        fa = [flagged(verdicts[a]) for a, _ in pairs]
+        fb = [flagged(verdicts[b]) for _, b in pairs]
+        both += sum(x and y for x, y in zip(fa, fb, strict=True))
+        expected += sum(fa) * sum(fb) / len(pairs)
+    return both / expected if expected else float("nan")
+
+
 def same_goal_pairs(verdicts: dict[str, str], units: dict[str, dict]) -> dict:
     """Co-flag ratio over same-day, same-goal pairs of units whose agents run different
     models; CI by bootstrap over goal keys."""
