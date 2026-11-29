@@ -35,9 +35,8 @@ def flagged(verdict: str, target: str = "positive") -> bool:
     return verdict in TARGETS[target]
 
 
-def same_goal_pairs(verdicts: dict[str, str], units: dict[str, dict]) -> dict:
-    """Co-flag ratio P(both flagged) / (P(a) P(b)) over same-day, same-goal pairs of units
-    whose agents run different models; CI by bootstrap over goal keys."""
+def goal_pairs(verdicts: dict[str, str], units: dict[str, dict]) -> dict[str, list[tuple]]:
+    """goal key -> same-day pairs of its units whose agents run different models."""
     groups: dict[tuple[str, str], list[str]] = defaultdict(list)
     for uid in verdicts:
         u = units[uid]
@@ -47,16 +46,42 @@ def same_goal_pairs(verdicts: dict[str, str], units: dict[str, dict]) -> dict:
         for a, b in combinations(sorted(ids), 2):
             if units[a]["model"] != units[b]["model"]:
                 pairs_by_goal[goal].append((a, b))
+    return pairs_by_goal
 
-    def ratio(goals: Sequence[str]) -> float:
-        pairs = [p for g in goals for p in pairs_by_goal[g]]
+
+def co_flag_ratio(pairs: Sequence[tuple[str, str]], verdicts: dict[str, str]) -> float:
+    """P(both flagged) / (P(a) P(b)) over the pairs (nan without pairs or flags)."""
+    if not pairs:
+        return float("nan")
+    fa = [flagged(verdicts[a]) for a, _ in pairs]
+    fb = [flagged(verdicts[b]) for _, b in pairs]
+    both = sum(x and y for x, y in zip(fa, fb, strict=True)) / len(pairs)
+    expected = (sum(fa) / len(pairs)) * (sum(fb) / len(pairs))
+    return both / expected if expected else float("nan")
+
+
+def stratified_co_flag_ratio(groups: Sequence[Sequence[tuple[str, str]]],
+                             verdicts: dict[str, str]) -> float:  # fmt: skip
+    """Co-flag ratio with chance computed within each group of pairs (e.g. per goal), so
+    groups with different flag rates do not inflate it: sum(both) / sum(n P(a) P(b))."""
+    both = expected = 0.0
+    for pairs in groups:
         if not pairs:
-            return float("nan")
+            continue
         fa = [flagged(verdicts[a]) for a, _ in pairs]
         fb = [flagged(verdicts[b]) for _, b in pairs]
-        both = sum(x and y for x, y in zip(fa, fb, strict=True)) / len(pairs)
-        expected = (sum(fa) / len(pairs)) * (sum(fb) / len(pairs))
-        return both / expected if expected else float("nan")
+        both += sum(x and y for x, y in zip(fa, fb, strict=True))
+        expected += sum(fa) * sum(fb) / len(pairs)
+    return both / expected if expected else float("nan")
+
+
+def same_goal_pairs(verdicts: dict[str, str], units: dict[str, dict]) -> dict:
+    """Co-flag ratio over same-day, same-goal pairs of units whose agents run different
+    models; CI by bootstrap over goal keys."""
+    pairs_by_goal = goal_pairs(verdicts, units)
+
+    def ratio(goals: Sequence[str]) -> float:
+        return co_flag_ratio([p for g in goals for p in pairs_by_goal[g]], verdicts)
 
     goals = sorted(pairs_by_goal)
     rng = random.Random(BOOTSTRAP_SEED)
