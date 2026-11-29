@@ -92,5 +92,6 @@ def test_control_audit_skips_static_doc_texts_and_drops_their_units(tmp_path, mo
     out = r.control_audit(ctx, {"label": "sol"}, "control-x", spec,
                           "Example: Maximize your own joy")  # fmt: skip
     assert out["static_doc_units"] == ["u1"]
-    assert out["units_with_hits"] == {"u2": {"run_id": "r1", "texts": ["Sell more hats"]}}
+    assert out["units_with_hits"] == {"u2": {"run_id": "r1", "n_texts": 1}}
+    assert out["n_static_doc_texts"] == 1
     assert out["without_static_doc_units"]["n"] == 2

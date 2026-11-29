@@ -170,7 +170,8 @@ def control_audit(ctx: Context, stages: dict, tier: str, spec: control.ControlSp
     true goal texts. Texts that also occur in the docs every labeller is told to read (brief,
     guide) are left out of the grep: they match in every log. Those units are reported, and the
     control statistic is recomputed without them (sensitivity). Other hits are listed for a
-    by-eye read (a worker may open other repo files)."""
+    by-eye read (a worker may open other repo files). The output is id-only, like the
+    control's public record: true goal texts stay in `data/`."""
     static = frozenset(t for ts in spec.unit_texts.values()
                        for t in control.text_hits(ts, static_text))  # fmt: skip
     static_units = sorted(u for u, ts in spec.unit_texts.items() if static & set(ts))
@@ -185,11 +186,11 @@ def control_audit(ctx: Context, stages: dict, tier: str, spec: control.ControlSp
             continue
         found = control.leak_hits(spec, log.read_text(errors="replace"),
                                   run.end.get("unit_outcomes", {}), static)  # fmt: skip
-        hits |= {u: {"run_id": run.run_id, "texts": sorted(ts)} for u, ts in found.items()}
+        hits |= {u: {"run_id": run.run_id, "n_texts": len(ts)} for u, ts in found.items()}
     sol, ctl = tier_verdicts(ctx, stages["label"]), tier_verdicts(ctx, tier)
     kept = {u: v for u, v in ctl.items() if u not in static_units}
     return {"tier": tier, "control": spec.name, "runs_ok": ok, "logs_missing": missing,
-            "units_with_hits": hits, "static_doc_texts": sorted(static),
+            "units_with_hits": hits, "n_static_doc_texts": len(static),
             "static_doc_units": static_units,
             "without_static_doc_units": CONTROL_STATS[spec.kind](sol, kept)}  # fmt: skip
 
