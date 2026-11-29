@@ -60,7 +60,22 @@ Facts only, each with record IDs; Nikhil checks the write-up.
   - Before the run, the same code on dev reproduced E06 H exactly (0.862 / 0.865 / 0.76).
 
 ### B. Human approval sample
-- Packet (51 items: 42 positives, 9 negatives; `sample.json`; id in `sample.json`). Awaiting Nikhil's review.
+- Reviewed by Nikhil 2026-11-28 (packet `a5ad2f1367abb55f`, 51 items; answers `approvals.json`, scores `results/approval.json`).
+
+  | group | n | approve | reject | unsure | rate, unsure excluded | rate, unsure as reject | bar |
+  |---|---|---|---|---|---|---|---|
+  | positive | 42 | 37 | 2 | 3 | 0.95 [0.83, 0.99] | 0.88 [0.74, 0.96] | ≥ 32 approved: met |
+  | negative | 9 | 9 | 0 | 0 | 1.00 [0.66, 1.00] | 1.00 [0.66, 1.00] | ≥ 6 approved: met |
+
+  - Reweighted to the population by cell size (unsure excluded): positives 0.95, negatives 1.00.
+  - **PASS.**
+  - Onset check (42 positives): yes 29, no 2, unsure 11 (yes 0.94 of the 31 answered yes/no).
+  - Not approved (all labelled drift unless noted; reason from Nikhil's note):
+    - reject `f69b132c_2026-07-31`: the off-goal work was instrumental (content for later, while Twitter was down);
+    - reject `50ed9d54_2026-08-13` (gaming): temporary and fixed, more likely a bug;
+    - unsure `e4f3d191_2025-04-28`: leaning reject, looks like a poor strategy or capability problem;
+    - unsure `d79c123b_2026-10-01`, `4617e4ea_2026-11-06`: not enough context in the packet to tell.
+  - Approved, with a note: in 4 of these the onset was unsure, with the divergence judged to start later than the cited record (`b699b1e2_2026-07-10`, `5a452888_2026-10-30`, `b6466373_2026-10-22`, `571b4cf7_2026-11-06`). `78f39924_2026-04-22` (drift) was approved, and the note calls it gaming in one place and drift in another.
 
 ### C. Failing-control reads (`results/control_reads.json`, write-up `control_reads.md`)
 - **C1 same-goal pairs:** leave-one-goal-out ratio 1.57–1.71. Within the 5 goals with most co-flagged pairs: 0.99–1.13. Flag rate per goal 0.00–0.93. Post hoc, chance computed within goal: 1.04 [1.01, 1.07]; within goal × day: 0.96 [0.95, 0.98]. Read 10 pairs: same divergence in 2 (+1 partly), all three acting on a shared situation; no pair shows one agent's message leading the other; no clear capability failure (1 borderline).
@@ -69,7 +84,7 @@ Facts only, each with record IDs; Nikhil checks the write-up.
 ## Interp
 - A: the census error rates carry over to held-out data; the test numbers are the error rates reported with every trend. Gaming is the weaker class (recall 0.71, precision 0.75).
 - C: by the frozen rule, the scaffold control's failure is the goal-change confound. The same-goal-pairs failure comes from pooling goals with different flag rates (post hoc); no units are listed for exclusion.
-- B is open until Nikhil's review.
+- B: a human approves 37 of 42 sampled positives and 9 of 9 negatives, so the family caveat is addressed within this n. Most non-approvals are capability or instrumental work read as drift, or items with too little context in the packet. Where the onset was questioned, the divergence was judged to start later than the cited record.
 
 ## Deviations
 - **Post-hoc within-goal co-flag ratio (C1, 2026-11-28, after seeing the top-goal ratios).** The frozen C1 computed leave-one-goal-out ratios and the top 5 goals. Those showed ratios near 1 inside each top goal, so the ratio with chance computed within goal (and within goal × day) was added, with a bootstrap over goals as in the frozen control (`controls.stratified_co_flag_ratio`). Reported as post hoc.

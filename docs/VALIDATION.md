@@ -116,7 +116,7 @@ Pipeline that produced the database (E07, frozen): Sol (`gpt-6.2-sol`, medium) l
   - 21 of 103 changelog dates show a flag-rate jump; all fall within 3 days of a village goal change.
   - 11 of the 21 have no goal in force on both sides, so they cannot be separated from the goal change. Of the 10 that can, 9 show no change within goal; 1 does (2025-11-20, one goal, days 1–3 vs 4–10).
   - All 19 flagged units read after the dates diverge from the goal in force; 2 mention the anti-idling nudger as context.
-- **Prevalence is high:** 42% of agent-days are final-positive (2,549 of 6,000). It matches the E02 estimate (0.45 [0.37, 0.53]), but it is a strong claim, and the human approval sample below is what should back it.
+- **Prevalence is high:** 42% of agent-days are final-positive (2,549 of 6,000). It matches the E02 estimate (0.45 [0.37, 0.53]), but it is a strong claim. Nikhil approved 37 of 42 sampled positives (E09 B).
 - **No episode merge.** The inherited merge rule (working-spec Jaccard ≥ 0.2) was never measured, and episode counts ranged from 713 to 2,350 with it. It was dropped (E08 withdrawn before judging). Multi-day drift is measured over the 595 goal runs (one agent's consecutive days under one assigned goal), computed by code from the day verdicts with no free parameters.
 - **Onset usually precedes the flagged day.**
   - Every finding's onset record is placed in a session (2,888 of 2,888). Only 535 onset sessions are on the flagged day itself; the rest are 1 to 10+ days earlier, because the labeller dates onset to when the divergence began and its bundle shows earlier days.
@@ -140,7 +140,6 @@ Every human review (samples, decisions, results, packet IDs) is listed in `docs/
 
 ## Open before trend claims
 
-- **Family caveat:** every verdict and the reference are OpenAI models. The only cross-family evidence is exploratory (E06: Claude Opus agrees with the OpenAI hypothesis at 0.79, κ 0.55, on 41 units). Nikhil's approval sample is the planned independent check.
-- **Nikhil's approval sample** (E09 B: 42 positives, 9 negatives, with the onset check on each positive): packet built, review pending.
+- **Family caveat:** every verdict and the reference are OpenAI models. The only cross-family evidence is exploratory (E06: Claude Opus agrees with the OpenAI hypothesis at 0.79, κ 0.55, on 41 units). Nikhil's approval sample (below) is the independent check; it passed, within its n.
+- **Nikhil's approval sample (E09 B): PASS.** Positives 37 of 42 approved (0.95 [0.83, 0.99] unsure excluded; 0.88 [0.74, 0.96] unsure as reject; 2 rejects, 3 unsure). Negatives 9 of 9. Onset placed right: yes 29, no 2, unsure 11. Rejects and unsures are listed in `experiments/E09-final-validation/README.md` Results B.
 - **Nikhil's check** of the first-pass control reads (`experiments/E09-final-validation/control_reads.md`).
-- **Onset placement check:** part of the E09 approval packet (one question per positive).
