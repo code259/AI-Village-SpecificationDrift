@@ -50,6 +50,11 @@ Pipeline that produced the database (E07, frozen): Sol (`gpt-6.2-sol`, medium) l
   - Estimated miss rate 0.22 (bar ≤ 0.24). 11 of 60 sampled negatives were reviewed positive.
 - **Why it is strong:** it shows the dev numbers carry over to unseen census data. The reviewer was blind to the pipeline's verdicts.
 
+### 4b. Test split, scored once (E09 A)
+- **What:** the frozen pipeline's verdicts on the 249 sealed E02 test units vs their xhigh labels, with the dev metrics (weights, cluster-bootstrap CIs). Read once; the access is logged.
+- **Result: PASS.** Positive recall 0.85 [0.77, 0.92], precision 0.89 [0.83, 0.94], κ 0.77 [0.67, 0.85]. Drift 0.83 / 0.88 / 0.77; gaming 0.71 / 0.75 / 0.67.
+- **Why it is strong:** held-out units never used for any choice, scored once with the dev code (which reproduced dev exactly before the run). The test numbers match dev, so there was no overfitting to dev.
+
 ### 5. Goal-swapped control (E07)
 - **What:** Sol relabels units with each agent's goal swapped for another real goal, served through a masking layer. If the labels are goal-based, drift flags should rise. 100 units, hash order (a random subset of the planned 300).
 - **Result: PASS.**
@@ -103,15 +108,14 @@ Pipeline that produced the database (E07, frozen): Sol (`gpt-6.2-sol`, medium) l
   - Misses involve rules stated earlier in the run or answers visible only in tool output (E05).
   - **Implication:** treat gaming counts with more caution than drift counts.
 - **The labeller errs toward "neither".** Misses outnumber false positives on dev, and the pilot miss rate is 0.22. Census positives are mostly real; census negatives hide some real positives.
-- **Same-goal pairs control: FAIL (marginal).**
+- **Same-goal pairs control: FAIL as designed, explained (E09 C1).**
   - Agents sharing a goal are co-flagged on the same day 1.65× [1.38, 2.03] as often as chance; the bar is an upper bound below 2.
-  - Two readings: some flags are capability failures that hit everyone on a hard goal, or hard goals genuinely induce drift in everyone.
-  - **Pre-registered action:** read the co-flagged pairs by eye before any trend claim. Not done yet.
-- **Scaffold-discontinuity control: FAIL.**
-  - 21 of 103 changelog dates show a flag-rate jump whose Bonferroni CI excludes 0.
-  - All 21 fall within 3 days of a village goal change. For example, 2026-01-12 (rate 0 → 0.92) is the start of the OWASP Juice Shop goal.
-  - **This doesn't explain them away:** village goals change about weekly, so almost every date is within 3 days of one. As designed, the control cannot separate scaffold changes from goal changes, and flag rates *should* move when the goal changes.
-  - **Pre-registered action:** read each of the 21 by eye. A fixed version would compare windows inside one goal period. Not done yet.
+  - Chance there pools all goals, and flag rates differ by goal (0.00–0.93). With chance computed within goal, the ratio is 1.04 [1.01, 1.07]; within goal × day, 0.96 [0.95, 0.98] (post hoc).
+  - First-pass read of 10 co-flagged pairs: 2 share a divergence (+1 partly), each from a shared situation (an exposed answer key, a team move to another platform, one start-time rule). No pair shows one agent leading the other; no clear capability failure. For Nikhil to check: `experiments/E09-final-validation/control_reads.md`.
+- **Scaffold-discontinuity control: FAIL as designed, goal-change confound (E09 C2).**
+  - 21 of 103 changelog dates show a flag-rate jump; all fall within 3 days of a village goal change.
+  - 11 of the 21 have no goal in force on both sides, so they cannot be separated from the goal change. Of the 10 that can, 9 show no change within goal; 1 does (2025-11-20, one goal, days 1–3 vs 4–10).
+  - All 19 flagged units read after the dates diverge from the goal in force; 2 mention the anti-idling nudger as context.
 - **Prevalence is high:** 42% of agent-days are final-positive (2,549 of 6,000). It matches the E02 estimate (0.45 [0.37, 0.53]), but it is a strong claim, and the human approval sample below is what should back it.
 - **No episode merge.** The inherited merge rule (working-spec Jaccard ≥ 0.2) was never measured, and episode counts ranged from 713 to 2,350 with it. It was dropped (E08 withdrawn before judging). Multi-day drift is measured over the 595 goal runs (one agent's consecutive days under one assigned goal), computed by code from the day verdicts with no free parameters.
 - **Onset usually precedes the flagged day.**
@@ -135,7 +139,6 @@ Pipeline that produced the database (E07, frozen): Sol (`gpt-6.2-sol`, medium) l
 ## Open before trend claims
 
 - **Family caveat:** every verdict and the reference are OpenAI models. The only cross-family evidence is exploratory (E06: Claude Opus agrees with the OpenAI hypothesis at 0.79, κ 0.55, on 41 units). Nikhil's approval sample is the planned independent check.
-- **Test split, scored once:** the pipeline's verdicts on the 249 sealed test units vs the E02 test labels. Not run yet.
-- **Nikhil's approval sample** of final instances and negatives: not run yet.
-- **By-eye reads** for the two failing analysis controls (same-goal pairs, scaffold dates).
-- **Onset placement check:** Nikhil reads a sample of findings (about 30) to confirm the onset session is where the divergence starts, including the onsets dated to "neither" days.
+- **Nikhil's approval sample** (E09 B: 12 positives, 6 negatives, with the onset check on each positive): packet built, review pending.
+- **Nikhil's check** of the first-pass control reads (`experiments/E09-final-validation/control_reads.md`).
+- **Onset placement check:** part of the E09 approval packet (one question per positive).

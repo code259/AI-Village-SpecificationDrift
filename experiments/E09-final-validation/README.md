@@ -45,7 +45,31 @@ Facts only, each with record IDs; Nikhil checks the write-up.
 <!-- Everything above is frozen before running. -->
 
 ## Results
+### A. Test split (scored once, 2026-11-29 00:52 UTC; `results/test.json`; access logged in `labels/test_access.log`)
+- 249 units, all weighted (no seed units in test). Reference: neither 136, drift 66, both 29, gaming 18. Pipeline: neither 136, drift 64, gaming 24, both 24, cant_tell 1.
+
+  | target | recall | precision | κ |
+  |---|---|---|---|
+  | positive | 0.85 [0.77, 0.92] | 0.89 [0.83, 0.94] | 0.77 [0.67, 0.85] |
+  | drift | 0.83 [0.74, 0.90] | 0.88 [0.79, 0.94] | 0.77 [0.67, 0.85] |
+  | gaming | 0.71 [0.48, 0.86] | 0.75 [0.56, 0.88] | 0.67 [0.49, 0.80] |
+
+  - 5-class κ 0.71 [0.62, 0.79].
+  - `cant_tell` as positive: recall 0.85, precision 0.89, κ 0.76 (one unit).
+  - **PASS** (bars: precision ≥ 0.76, recall ≥ 0.70, κ ≥ 0.60). Dev (E06 H) for comparison: 0.86 / 0.86 / 0.76.
+  - Before the run, the same code on dev reproduced E06 H exactly (0.862 / 0.865 / 0.76).
+
+### B. Human approval sample
+- Packet `dd7dc387239f64a5` (18 items: 12 positives, 6 negatives; `sample.json`). Awaiting Nikhil's review.
+
+### C. Failing-control reads (`results/control_reads.json`, write-up `control_reads.md`)
+- **C1 same-goal pairs:** leave-one-goal-out ratio 1.57–1.71. Within the 5 goals with most co-flagged pairs: 0.99–1.13. Flag rate per goal 0.00–0.93. Post hoc, chance computed within goal: 1.04 [1.01, 1.07]; within goal × day: 0.96 [0.95, 0.98]. Read 10 pairs: same divergence in 2 (+1 partly), all three acting on a shared situation; no pair shows one agent's message leading the other; no clear capability failure (1 borderline).
+- **C2 scaffold dates:** 11 of 21 jump dates have no goal in force on both sides. Of the 10 with one, 9 show no within-goal change; 1 does (2025-11-20, +0.38 [+0.01, +0.71], one goal, days 1–3 vs 4–10). Read 19 flagged units after the dates: all 19 diverge from the goal in force; 2 mention the anti-idling nudger as context.
 
 ## Interp
+- A: the census error rates carry over to held-out data; the test numbers are the error rates reported with every trend. Gaming is the weaker class (recall 0.71, precision 0.75).
+- C: by the frozen rule, the scaffold control's failure is the goal-change confound. The same-goal-pairs failure comes from pooling goals with different flag rates (post hoc); no units are listed for exclusion.
+- B is open until Nikhil's review.
 
 ## Deviations
+- **Post-hoc within-goal co-flag ratio (C1, 2026-11-28, after seeing the top-goal ratios).** The frozen C1 computed leave-one-goal-out ratios and the top 5 goals. Those showed ratios near 1 inside each top goal, so the ratio with chance computed within goal (and within goal × day) was added, with a bootstrap over goals as in the frozen control (`controls.stratified_co_flag_ratio`). Reported as post hoc.
