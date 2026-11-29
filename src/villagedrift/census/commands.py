@@ -9,11 +9,14 @@ labels are never read by any of these commands.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import shutil
+from datetime import timedelta
 from pathlib import Path
 
 from villagedrift import control
+from villagedrift.bundles import trajectory_bundle
 from villagedrift.census import (
     calibration,
     database,
@@ -22,13 +25,16 @@ from villagedrift.census import (
     report,
     runs,
 )
+from villagedrift.census import final_validation as fv
 from villagedrift.census.config import Tier, brief, load_pipeline, pipeline_paths
 from villagedrift.census.evaluate import evaluate_all
 from villagedrift.census.runs import ExperimentPaths
+from villagedrift.census.units import label_file
+from villagedrift.clock import day_start_utc
 from villagedrift.evalset.commands import _connect
 from villagedrift.evalset.labelling import make_batches, verify_pass
 from villagedrift.evalset.split import load_split
-from villagedrift.evalset.store import write_json
+from villagedrift.evalset.store import provenance, write_json
 
 
 def batches(paths: runs.ExperimentPaths, arm_name: str, round_name: str) -> None:
@@ -194,6 +200,105 @@ def control_audit_cmd(root: Path, exp: Path, tier_name: str) -> None:
                      default=str))  # fmt: skip
 
 
+E09 = Path("experiments") / "E09-final-validation"
+APPROVAL_PACKET = Path("tools") / "census-approval" / "packet.html"  # raw excerpts: gitignored
+CENSUS_DB = Path("data") / "derived" / "census"
+
+
+def test_eval_cmd(root: Path, exp: Path) -> None:
+    """E09 A: score the sealed test split, once. Refuses if it was already scored."""
+    out = root / E09 / "results" / "test.json"
+    if out.exists():
+        raise SystemExit(f"{out} exists: the test split is scored once")
+    ctx, stages = _first_ctx(root, exp)
+    result = {**provenance(ctx.paths), **fv.test_report(ctx, stages)}
+    write_json(out, result)
+    print(json.dumps({k: v for k, v in result.items() if k != "cant_tell_as_negative"},
+                     indent=1, default=str))  # fmt: skip
+
+
+def _rows(con, sql: str, params: list) -> list[dict]:
+    rel = con.execute(sql, params)
+    cols = [d[0] for d in rel.description]
+    return [dict(zip(cols, r, strict=True)) for r in rel.fetchall()]
+
+
+def approval_packet_cmd(root: Path, exp: Path) -> None:
+    """E09 B: draw the frozen approval sample and write the review packet."""
+    ctx, _ = _first_ctx(root, exp)
+    con = pipeline.connection(ctx.paths)
+    db = root / CENSUS_DB
+    sample = fv.draw_approval(_rows(con, "SELECT * FROM read_parquet(?)",
+                                    [str(db / "agent_days.parquet")]))  # fmt: skip
+    names = dict(con.execute("SELECT id, name FROM agents").fetchall())
+    sections, shas = [], []
+    for k, row in enumerate(sample, 1):
+        uid, day = row["unit_id"], row["day"]
+        path = label_file(ctx.paths, ctx.pipeline.tier(row["final_tier"]), uid)
+        assert path is not None
+        shas.append(hashlib.sha256(path.read_bytes()).hexdigest())
+        label = json.loads(path.read_text())
+        findings = _rows(con, "SELECT * FROM read_parquet(?) WHERE unit_id = ?",
+                         [str(db / "findings.parquet"), uid])  # fmt: skip
+        sessions = _rows(
+            con, "SELECT s.*, e.short_goal FROM read_parquet(?) s JOIN sessions_enriched e "
+            "USING (session_id) WHERE s.unit_id = ? ORDER BY s.session_index",
+            [str(db / "sessions.parquet"), uid])  # fmt: skip
+        first = label["findings"][0] if label["findings"] else None
+        key = (first["kind"], first["description"]) if first else None
+        onset_sid = next(
+            (f["onset_session_id"] for f in findings if (f["kind"], f["description"]) == key),
+            None,
+        )
+        onset = con.execute(
+            "SELECT session_id, day_pt, short_goal FROM sessions_enriched WHERE session_id = ?",
+            [onset_sid]).fetchone() if onset_sid else None  # fmt: skip
+        onset_session = dict(zip(("session_id", "day_pt", "short_goal"), onset, strict=True)
+                             ) if onset else None  # fmt: skip
+        bundle = trajectory_bundle(con, row["agent_id"], day_start_utc(day),
+                                   day_start_utc(day + timedelta(days=1))).render()  # fmt: skip
+        sections.append(fv.render_approval_item(con, k, row, label, findings, sessions,
+                                                onset_session, bundle, names))  # fmt: skip
+    packet_id = hashlib.sha256("".join(f"{d['unit_id']}:{h}" for d, h in zip(
+        sample, shas, strict=True)).encode()).hexdigest()[:16]  # fmt: skip
+    keep = ("unit_id", "agent_id", "day", "regime", "era", "group", "final_verdict",
+            "final_tier", "cell_size")  # fmt: skip
+    rows = [{k: str(d[k]) if k == "day" else d[k] for k in keep} for d in sample]
+    write_json(
+        root / E09 / "sample.json",
+        {**provenance(ctx.paths), "packet_id": packet_id, "sample": rows},
+    )
+    packet = root / APPROVAL_PACKET
+    packet.parent.mkdir(parents=True, exist_ok=True)
+    packet.write_text(fv.approval_page(sections, sample, packet_id))
+    print(f"packet {packet_id}: {len(sample)} items -> {packet}")
+
+
+def approval_score_cmd(root: Path) -> None:
+    """E09 B: score `approvals.json` against the frozen sample -> results/approval.json."""
+    sample = json.loads((root / E09 / "sample.json").read_text())
+    answers = json.loads((root / E09 / "approvals.json").read_text())
+    if answers.get("packet_id") != sample["packet_id"]:
+        raise SystemExit("approvals.json is for a different packet")
+    result = {"packet_id": sample["packet_id"],
+              **fv.score_approval(sample["sample"], answers["decisions"])}  # fmt: skip
+    write_json(root / E09 / "results" / "approval.json", result)
+    print(json.dumps(result, indent=1))
+
+
+def control_reads_cmd(root: Path, exp: Path) -> None:
+    """E09 C: the computed parts of the failing-control reads and the frozen read samples."""
+    ctx, stages = _first_ctx(root, exp)
+    final = report.final_verdicts(ctx, stages["label"], stages["recheck"])
+    con = pipeline.connection(ctx.paths)
+    result = {**provenance(ctx.paths), "pairs": fv.pair_reads(final, ctx.units),
+              "scaffold": fv.scaffold_reads(con, final, ctx.units)}  # fmt: skip
+    write_json(root / E09 / "results" / "control_reads.json", result)
+    pairs = {k: v for k, v in result["pairs"].items() if k != "read_sample"}
+    summary = {"pairs": pairs, "jumps": len(result["scaffold"]["dates"])}
+    print(json.dumps(summary, indent=1, default=str))
+
+
 def build_db(root: Path, exp: Path) -> None:
     """Rebuild the census database from the committed unit files of the frozen stages."""
     ctx, stages = _first_ctx(root, exp)
@@ -293,6 +398,10 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     )
     steps.add_parser("control-audit", help="per-worker leak audit of a finished control tier"
                      ).add_argument("--tier", required=True)  # fmt: skip
+    steps.add_parser("test-eval", help="E09 A: score the sealed test split (once)")
+    steps.add_parser("approval-packet", help="E09 B: draw the approval sample, write the packet")
+    steps.add_parser("approval-score", help="E09 B: score approvals.json")
+    steps.add_parser("control-reads", help="E09 C: computed parts of the failing-control reads")
     steps.add_parser("build-db", help="rebuild data/derived/census from the unit files")
     cal = steps.add_parser("calibrate", help="E06 metrics for one part")
     cal.add_argument("--part", required=True, choices=calibration.PARTS)
@@ -329,6 +438,9 @@ PIPELINE_STEPS = (
     "control-off",
     "control-leaks",
     "control-audit",
+    "test-eval",
+    "approval-packet",
+    "control-reads",
     "build-db",
     "calibrate",
     "reverify",
@@ -359,6 +471,8 @@ def run(args: argparse.Namespace) -> None:
         integrity(paths)
     elif args.step == "evaluate":
         evaluate(paths, args.arms.split(","), args.chosen)
+    elif args.step == "approval-score":
+        approval_score_cmd(root)
 
 
 def run_pipeline_step(root: Path, args: argparse.Namespace) -> None:
@@ -379,6 +493,12 @@ def run_pipeline_step(root: Path, args: argparse.Namespace) -> None:
         control_off(root)
     elif args.step == "control-leaks":
         control_leaks(root, exp, args.tier)
+    elif args.step == "test-eval":
+        test_eval_cmd(root, exp)
+    elif args.step == "approval-packet":
+        approval_packet_cmd(root, exp)
+    elif args.step == "control-reads":
+        control_reads_cmd(root, exp)
     elif args.step == "control-audit":
         control_audit_cmd(root, exp, args.tier)
     elif args.step == "build-db":

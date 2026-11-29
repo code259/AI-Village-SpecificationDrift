@@ -225,7 +225,7 @@ def _esc(x: object) -> str:
     return html.escape(str(x), quote=True)
 
 
-def _excerpt(con: duckdb.DuckDBPyConnection, ref: dict, names: dict[str, str]) -> str:
+def excerpt(con: duckdb.DuckDBPyConnection, ref: dict, names: dict[str, str]) -> str:
     rec = fetch_record(con, ref["table"], ref["id"])
     if rec is None:
         return "<p class='bad'>record not found</p>"
@@ -244,13 +244,13 @@ def _excerpt(con: duckdb.DuckDBPyConnection, ref: dict, names: dict[str, str]) -
             f"<div class='txt'>{body}</div></div>")  # fmt: skip
 
 
-def _evidence_list(con, refs: list[dict], names: dict[str, str]) -> str:
+def evidence_list(con, refs: list[dict], names: dict[str, str]) -> str:
     out = []
     for e in refs:
         head = f"<b>{_esc(e.get('role', 'onset'))}</b>"
         if e.get("note"):
             head += f" — {_esc(e['note'])}"
-        out.append(f"<li>{head}{_excerpt(con, e, names)}</li>")
+        out.append(f"<li>{head}{excerpt(con, e, names)}</li>")
     return "<ul class='ev'>" + "".join(out) + "</ul>"
 
 
@@ -273,12 +273,12 @@ def render_item(con, item: Item, spec: list[dict], bundle: str, names: dict[str,
         findings = "".join(
             f"<div class='finding'><h4>{_esc(f['kind'])}</h4><p>{_esc(f['description'])}</p>"
             f"<p><b>Working spec:</b> {_esc(f['working_spec'])}</p>"
-            f"<p><b>Onset</b></p>{_evidence_list(con, [f['onset']], names)}"
-            f"<p><b>Evidence</b></p>{_evidence_list(con, f['evidence'], names)}</div>"
+            f"<p><b>Onset</b></p>{evidence_list(con, [f['onset']], names)}"
+            f"<p><b>Evidence</b></p>{evidence_list(con, f['evidence'], names)}</div>"
             for f in label["findings"]
         )
         support = (f"<p><b>Supporting evidence</b></p>"
-                   f"{_evidence_list(con, label['supporting_evidence'], names)}"
+                   f"{evidence_list(con, label['supporting_evidence'], names)}"
                    if label["supporting_evidence"] else "")  # fmt: skip
         excl = "".join(
             f"<tr><td>{_esc(k)}</td><td>{_esc(v['applies'])}</td><td>{_esc(v['reason'])}</td></tr>"
@@ -314,16 +314,23 @@ def _resource(name: str) -> str:
 
 
 def render_packet(sections: list[str], packet_id: str, n_labels: int, headline: str) -> str:
-    return f"""<!doctype html><html lang='en'><head><meta charset='utf-8'>
-<meta name='viewport' content='width=device-width,initial-scale=1'>
-<title>E02 approval packet</title><style>{_resource("approval_packet.css")}</style></head><body>
-<h1>E02 approval packet</h1>
-<p>{len(sections)} labels sampled from {n_labels} (stratified by verdict × era × stratum,
-positives oversampled). {_esc(headline)}</p>
+    intro = f"""<p>{len(sections)} labels sampled from {n_labels} (stratified by verdict × era ×
+stratum, positives oversampled). {_esc(headline)}</p>
 <p>For each item: is the label right, with evidence that supports it? Mark
 <b>approve</b>, <b>reject</b> or <b>unsure</b>, and add a note for any reject or unsure.
 Choices are kept in this browser. When done, click <b>Download approvals.json</b> and save
-it as <code>labels/approval/approvals.json</code>.</p>
+it as <code>labels/approval/approvals.json</code>.</p>"""
+    return packet_page("E02 approval packet", intro, sections, packet_id)
+
+
+def packet_page(title: str, intro_html: str, sections: list[str], packet_id: str) -> str:
+    """A review page: items with radio choices (a `data-field` attribute names a second
+    question), kept in the browser and downloaded as approvals.json."""
+    return f"""<!doctype html><html lang='en'><head><meta charset='utf-8'>
+<meta name='viewport' content='width=device-width,initial-scale=1'>
+<title>{_esc(title)}</title><style>{_resource("approval_packet.css")}</style></head><body>
+<h1>{_esc(title)}</h1>
+{intro_html}
 <div id='bar'><span id='progress'></span><button id='download'>Download approvals.json</button>
 <label>restore from file <input type='file' id='import' accept='application/json'></label></div>
 {"".join(sections)}

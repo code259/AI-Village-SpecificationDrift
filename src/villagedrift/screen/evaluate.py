@@ -1,7 +1,8 @@
 """Score a screen run against the E02 dev labels (E03's frozen metrics).
 
-Reads only dev labels (`load_labels(paths, "dev")`). Seed units are kept apart: no weight,
-reported as a count forwarded.
+Reads dev labels (`load_labels(paths, "dev")`). `load_test` reads the sealed test labels and
+is called once, by the E09 test evaluation. Seed units are kept apart: no weight, reported as
+a count forwarded.
 """
 
 from __future__ import annotations
@@ -42,7 +43,15 @@ class DevUnit:
 
 
 def load_dev(paths: Paths) -> list[DevUnit]:
-    rows = load_labels(paths, "dev")
+    return eval_units(paths, load_labels(paths, "dev"))
+
+
+def load_test(paths: Paths, reason: str) -> list[DevUnit]:
+    """The sealed E02 test labels; the access is logged with `reason`."""
+    return eval_units(paths, load_labels(paths, "test", unseal_test=True, reason=reason))
+
+
+def eval_units(paths: Paths, rows: list[dict]) -> list[DevUnit]:
     clusters = group_units(rows)
     units = read_units(paths)
     out = []

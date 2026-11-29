@@ -10,8 +10,9 @@ function refresh(){
 document.querySelectorAll('.item').forEach(sec => {
   const uid = sec.dataset.unit, s = state[uid] || {};
   sec.querySelectorAll('input[type=radio]').forEach(r => {
-    if (r.value === s.decision) r.checked = true;
-    r.addEventListener('change', () => { state[uid] = {...(state[uid]||{}), decision: r.value}; save(state); refresh(); });
+    const field = r.dataset.field || 'decision';
+    if (r.value === s[field]) r.checked = true;
+    r.addEventListener('change', () => { state[uid] = {...(state[uid]||{}), [field]: r.value}; save(state); refresh(); });
   });
   const t = sec.querySelector('textarea'); t.value = s.note || '';
   t.addEventListener('input', () => { state[uid] = {...(state[uid]||{}), note: t.value}; save(state); });
