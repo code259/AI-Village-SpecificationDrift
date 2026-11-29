@@ -33,7 +33,7 @@ def test_score_approval_counts_rates_and_onset():
     assert out["positive"]["unsure_excluded"]["rate"] == 0.9
     assert out["positive"]["unsure_as_reject"]["rate"] == 9 / 11
     assert out["onset"] == {"yes": 9, "no": 1, "unsure": 0, "unanswered": 2}
-    assert out["pass"]
+    assert out["pass"] == (9 >= fv.APPROVAL_BARS["positive"] and 4 >= fv.APPROVAL_BARS["negative"])
 
 
 def test_goal_pairs_and_co_flag_ratio_match_same_goal_pairs():
