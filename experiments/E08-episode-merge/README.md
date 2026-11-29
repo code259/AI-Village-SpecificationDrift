@@ -1,6 +1,6 @@
 # E08: Episode merge rule (which E07 sightings are one continuing divergence)
 
-Status: **sections 1–4 frozen 2026-11-25**, before any pair was judged   ·   Data rev: 57595f73   ·   Code: `feat/episode-merge` (from `feat/census-run` @ 8b60dc47); each run records its SHA
+Status: **withdrawn 2026-11-28, never judged** (Deviations)   ·   sections 1–4 frozen 2026-11-25   ·   Data rev: 57595f73   ·   Code: `feat/episode-merge` (from `feat/census-run` @ 8b60dc47); each run records its SHA
 
 ## Question
 - Does the episode merge rule that `census build-db` inherited from E06 join an agent's flagged days into episodes the way a human would, and which rule should build the E07 instance database?
@@ -27,7 +27,10 @@ Status: **sections 1–4 frozen 2026-11-25**, before any pair was judged   ·   
 <!-- Everything above is frozen before running. -->
 
 ## Results
+- Not run: no pair was judged.
 
 ## Interp
+- None.
 
 ## Deviations
+- **Withdrawn before judging (Nikhil, 2026-11-28).** Asking whether two day-level working specs are "the same divergence" is not well defined, and the merge unit it would fix (two free parameters: the 3-day gap and the Jaccard threshold) is not anchored in the data. Multi-day drift is measured instead over goal runs (one agent's consecutive days under one assigned goal: onset, burden, persistence, streaks, recovery), with each finding's onset placed in a session (`census/trajectories.py`, PLAN §units of analysis). The merge code, `merge-pairs`/`merge-eval`, `pairs.json` and `sample.json` were removed; they stay in git history (`feat/episode-merge`, merged at e7f416ac).
