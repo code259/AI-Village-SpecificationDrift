@@ -136,6 +136,8 @@ Pipeline that produced the database (E07, frozen): Sol (`gpt-6.2-sol`, medium) l
 - **Every finding traces to raw record IDs,** with quotes verified by code, so any number can be audited down to the source text.
 - **Uncertainty is carried throughout:** probability weights, cluster-bootstrap CIs, calibrated confidence, and a known error direction (toward "neither", and on the sub-goal boundary).
 
+Every human review (samples, decisions, results, packet IDs) is listed in `docs/HUMAN_VALIDATION.md`.
+
 ## Open before trend claims
 
 - **Family caveat:** every verdict and the reference are OpenAI models. The only cross-family evidence is exploratory (E06: Claude Opus agrees with the OpenAI hypothesis at 0.79, κ 0.55, on 41 units). Nikhil's approval sample is the planned independent check.
