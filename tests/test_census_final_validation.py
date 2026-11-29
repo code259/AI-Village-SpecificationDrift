@@ -15,9 +15,10 @@ def test_draw_approval_takes_per_era_quota_one_unit_per_agent_and_skips_eval_uni
     rows += [day_row("dev", "z", "R1", True, split="dev")]
     sample = fv.draw_approval(rows)
     early = [d for d in sample if d["group"] == "positive"]
-    assert len(early) == 3  # only 3 distinct agents in the cell, quota is 4
+    assert len(early) == 3  # only 3 distinct agents in the cell, quota is larger
     assert len({d["agent_id"] for d in early}) == 3
-    assert [d["era"] for d in sample if d["group"] == "negative"] == ["middle", "middle"]
+    negatives = [d["era"] for d in sample if d["group"] == "negative"]
+    assert negatives == ["middle"] * fv.PER_CELL["negative"]
     assert all(d["unit_id"] != "dev" for d in sample)
     assert sample == fv.draw_approval(list(reversed(rows)))  # order-independent
 
