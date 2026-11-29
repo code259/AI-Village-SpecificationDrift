@@ -37,7 +37,8 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date
+from functools import cached_property
 from pathlib import Path
 
 import duckdb
@@ -94,10 +95,21 @@ class Build:
     con: duckdb.DuckDBPyConnection
     stages: dict
 
-    @property
+    @cached_property
     def common(self) -> dict:
+        """Provenance on every row (read per row: computed once, not one git call per row)."""
         return {"dataset_revision": self.pipeline.dataset_revision,
                 "code_sha": git_sha(self.paths.root)}  # fmt: skip
+
+    @cached_property
+    def specs(self) -> dict[tuple[str, date], dict]:
+        """(agent, PT day) -> the spec in force: the day's latest `spec_assignments` interval."""
+        cols = ", ".join(tr.SPEC_COLUMNS)
+        rows = self.con.execute(
+            f"SELECT agent_id, day_pt, {cols} FROM spec_assignments QUALIFY row_number() "
+            "OVER (PARTITION BY agent_id, day_pt ORDER BY valid_from DESC) = 1"
+        ).fetchall()
+        return {(a, d): dict(zip(tr.SPEC_COLUMNS, rest, strict=True)) for a, d, *rest in rows}
 
     def tier(self, name: str) -> Tier:
         return self.pipeline.tier(name)
@@ -196,15 +208,8 @@ def decisions(b: Build) -> tuple[list[Sighting], list[dict], list[dict]]:
     return sightings, rejected, abstained
 
 
-def assigned_spec(b: Build, agent_id: str, day: str) -> dict:
-    row = b.con.execute(
-        "SELECT spec_key, village_goal_id, village_goal, agent_goal_id, agent_goal_name, "
-        "agent_goal_description FROM spec_assignments WHERE agent_id = ? AND day_pt = ? "
-        "ORDER BY valid_from DESC LIMIT 1", [agent_id, date.fromisoformat(day)],
-    ).fetchone()  # fmt: skip
-    keys = ("spec_key", "village_goal_id", "village_goal", "agent_goal_id", "agent_goal_name",
-            "agent_goal_description")  # fmt: skip
-    return dict(zip(keys, row, strict=True)) if row else dict.fromkeys(keys)
+def assigned_spec(b: Build, agent_id: str, day: date) -> dict:
+    return b.specs.get((agent_id, day)) or dict.fromkeys(tr.SPEC_COLUMNS)
 
 
 @dataclass(frozen=True)
@@ -268,18 +273,9 @@ def calibration_rows(b: Build, steps: dict[str, list[Step]]) -> list[dict]:
             for t, ss in sorted(steps.items()) for s in ss]  # fmt: skip
 
 
-Times = dict[tuple[str, str], datetime | None]
-
-
-def sighting_times(b: Build, sightings: list[Sighting]) -> Times:
-    """Record times for every onset candidate of every sighting, fetched in one batch."""
-    return record_times(b.con, (r for s in sightings for r in onset_refs(s.finding)))
-
-
-def finding_rows(
-    b: Build, sightings: list[Sighting], times: Times, steps: dict[str, list[Step]] | None = None
-) -> list[dict]:
+def finding_rows(b: Build, sightings: list[Sighting], steps: dict[str, list[Step]]) -> list[dict]:
     """One row per flagged unit and finding."""
+    times = record_times(b.con, (r for s in sightings for r in onset_refs(s.finding)))
     rows = []
     for s in sightings:
         o_table, o_id, o_at = earliest_onset(s.finding, times)
@@ -287,14 +283,14 @@ def finding_rows(
         rows.append({
             "unit_id": s.unit_id, "agent_id": s.agent_id, "agent_name": unit["agent_name"],
             "agent_model": unit["model"], "day": s.day, "goal_key": s.goal_key,
-            **assigned_spec(b, s.agent_id, s.day.isoformat()), "kind": s.kind,
+            **assigned_spec(b, s.agent_id, s.day), "kind": s.kind,
             "description": s.finding["description"],
             "working_spec": s.finding["working_spec"],
             "onset_table": o_table, "onset_id": o_id, "onset_at": o_at,
             "evidence": [{"table": i["table"], "id": i["id"], "quote": i["quote"],
                           "role": i["role"]} for i in s.finding["evidence"]],
             "confidence": s.confidence,
-            "calibrated_confidence": calibrated((steps or {}).get(s.tier, []), s.confidence),
+            "calibrated_confidence": calibrated(steps.get(s.tier, []), s.confidence),
             "label_tier": s.tier, **b.common,
         })  # fmt: skip
     rows.sort(key=lambda r: (r["agent_id"], r["day"], r["kind"], r["description"]))
@@ -324,7 +320,7 @@ def agent_day_rows(b: Build, label_rows: list[dict], findings: list[dict]) -> li
             "unit_id": uid, "agent_id": unit["agent_id"], "agent_name": unit["agent_name"],
             "agent_model": unit["model"], "day": date.fromisoformat(unit["day"]),
             "goal_key": unit["goal_key"], "regime": unit["regime"],
-            **assigned_spec(b, unit["agent_id"], unit["day"]),
+            **assigned_spec(b, unit["agent_id"], date.fromisoformat(unit["day"])),
             "final_verdict": final["verdict"], "positive": final["verdict"] in POSITIVE_VERDICTS,
             "final_tier": final_tier, "final_confidence": final["confidence"],
             "sol_verdict": sol["verdict"], "sol_confidence": sol["confidence"],
@@ -367,14 +363,16 @@ def run_rows(b: Build) -> list[dict]:
     return rows
 
 
+def by_unit_kind(row: dict) -> tuple[str, str]:
+    return row["unit_id"], row["kind"]
+
+
 def build_tables(b: Build) -> dict[str, list[dict]]:
     label_tiers = [b.stages[s] for s in LABEL_STAGES if s in b.stages]
     sightings, rejected, abstained = decisions(b)
     steps = calibration_steps(b)
-    times = sighting_times(b, sightings)
-    key = ("unit_id", "kind")
     label_rows = [r for t in label_tiers for r in unit_label_rows(b, b.tier(t))]
-    findings = finding_rows(b, sightings, times, steps)
+    findings = finding_rows(b, sightings, steps)
     agent_days = agent_day_rows(b, label_rows, findings)
     sessions = tr.load_sessions(b.con, (d["agent_id"] for d in agent_days))
     placer = tr.make_placer(b.con, findings, sessions)
@@ -386,8 +384,8 @@ def build_tables(b: Build) -> dict[str, list[dict]]:
         "sessions": tr.session_rows(agent_days, findings, sessions, placer, b.common),
         "findings": findings,
         "unit_labels": label_rows,
-        "rejected_candidates": sorted(rejected, key=lambda r: (r["unit_id"], r["kind"] or "")),
-        "abstentions": sorted(abstained, key=lambda r: tuple(r[k] for k in key)),
+        "rejected_candidates": sorted(rejected, key=by_unit_kind),
+        "abstentions": sorted(abstained, key=by_unit_kind),
         "controls": control_rows(b),
         "runs": run_rows(b),
         "confidence_calibration": calibration_rows(b, steps),

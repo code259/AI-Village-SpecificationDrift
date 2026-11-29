@@ -300,11 +300,15 @@ def log_output(root: Path, spec: ControlSpec, argv: list[str], text: str) -> Non
         f.write(f"{LOG_HEADER} {stamp} {' '.join(argv)}\n{text}\n")
 
 
-def leak_hits(spec: ControlSpec, log_text: str) -> dict[str, list[str]]:
-    """Per unit, its true texts that occur in the log, matched as the masker matches
-    (case-, whitespace- and quote-insensitive, whole words); empty = no leak."""
-    return {uid: found for uid, texts in spec.unit_texts.items()
-            if (found := text_hits(texts, log_text))}  # fmt: skip
+def leak_hits(spec: ControlSpec, log_text: str, units: Iterable[str] | None = None,
+              exclude: frozenset[str] = frozenset()) -> dict[str, list[str]]:  # fmt: skip
+    """Per unit (all, or `units`), its true texts other than `exclude` that occur in the log,
+    matched as the masker matches (case-, whitespace- and quote-insensitive, whole words);
+    empty = no leak."""
+    units = spec.unit_texts if units is None else units
+    return {uid: found for uid in units
+            if (found := text_hits([t for t in spec.unit_texts[uid] if t not in exclude],
+                                   log_text))}  # fmt: skip
 
 
 def text_hits(true_texts: Iterable[str], text: str) -> list[str]:

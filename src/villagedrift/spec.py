@@ -157,7 +157,7 @@ def collapse_rooms(signals: Iterable[RoomSignal]) -> list[RoomSignal]:
     return out
 
 
-def _latest[T](items: list[T], times: list[datetime], t: datetime) -> T | None:
+def latest[T](items: list[T], times: list[datetime], t: datetime) -> T | None:
     """The last item whose time is <= t, or None (items sorted by time)."""
     i = bisect.bisect_right(times, t)
     return items[i - 1] if i else None
@@ -185,7 +185,7 @@ class AgentTimeline:
 
     def state_at(self, t: datetime) -> SpecState:
         village_goal = _in_force(self.inputs.village_goals, t)
-        room = _latest(self.rooms, self.room_times, t) or self.default_room
+        room = latest(self.rooms, self.room_times, t) or self.default_room
         kickoff = None
         if village_goal is not None:
             candidate = self.inputs.kickoffs.get((village_goal.id, room.room_id))

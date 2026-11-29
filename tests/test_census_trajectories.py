@@ -4,7 +4,7 @@ from datetime import date, datetime
 
 from villagedrift.census import trajectories as tr
 
-SPEC = dict.fromkeys(tr.RUN_SPEC)
+SPEC = dict.fromkeys(tr.SPEC_COLUMNS)
 
 
 def day(n: int) -> date:
@@ -62,9 +62,11 @@ def test_placer_uses_session_ids_then_the_latest_session_started_before():
     assert placer.place("a", ("chat_messages", "unknown")) is None
 
 
-def finding(fid: int, kind: str, onset: str, evidence: list[str], at: int) -> dict:
+def finding(fid: int, kind: str, onset: str, evidence: list[str], at: int,
+            onset_session: str | None = None) -> dict:  # fmt: skip
     return {"finding_id": fid, "unit_id": "u1", "kind": kind, "onset_table": "events",
             "onset_id": onset, "onset_at": datetime(2026, 9, 1, at),
+            "onset_session_id": onset_session,
             "evidence": [{"table": "events", "id": e, "role": "behaviour"} for e in evidence]}  # fmt: skip
 
 
@@ -72,7 +74,7 @@ def test_session_status_per_kind():
     sessions = [session(f"s{k}", 8 + k) for k in range(5)]
     direct = {("events", f"e{k}"): f"s{k}" for k in range(5)}
     placer = tr.Placer(sessions, direct, {})
-    findings = [finding(0, "drift", "e1", ["e3"], 9)]
+    findings = [finding(0, "drift", "e1", ["e3"], 9, onset_session="s1")]
     rows = tr.session_rows([agent_day("u1", 1, "drift")], findings, sessions, placer, {})
     assert [r["drift_status"] for r in rows] == [
         "pre_onset",

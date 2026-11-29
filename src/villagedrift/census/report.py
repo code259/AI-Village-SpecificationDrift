@@ -20,7 +20,8 @@ from pathlib import Path
 from villagedrift import control
 from villagedrift.census import controls
 from villagedrift.census.calibration import after_recheck, tier_verdicts
-from villagedrift.census.dispatch import Context
+from villagedrift.census.config import tier_log
+from villagedrift.census.dispatch import Context, read_runs
 from villagedrift.census.pipeline import connection
 from villagedrift.census.units import final_split, hash_order
 from villagedrift.evalset.labelling import POSITIVE_VERDICTS
@@ -155,6 +156,42 @@ def sol_removed(real: Verdicts, removed: Verdicts) -> dict:
             "removed_drift_rate": rm, "drift_rate_diff": diff,
             "pass": ids != [] and changed >= REMOVED_MIN_CHANGED
             and abs(diff) > REMOVED_MIN_RATE_DIFF}  # fmt: skip
+
+
+CONTROL_STATS = {"swapped": sol_swap, "removed": sol_removed}  # by ControlSpec.kind
+CLI_LOGS = Path("runs") / "cli"  # Codex worker logs under <exp>/: raw text, gitignored
+
+
+def control_audit(ctx: Context, stages: dict, tier: str, spec: control.ControlSpec,
+                  static_text: str) -> dict:  # fmt: skip
+    """Per-worker leak audit of a control tier, after the run.
+
+    Each ok run's CLI log (everything the worker saw and typed) is grepped for its own units'
+    true goal texts. Texts that also occur in the docs every labeller is told to read (brief,
+    guide) are left out of the grep: they match in every log. Those units are reported, and the
+    control statistic is recomputed without them (sensitivity). Other hits are listed for a
+    by-eye read (a worker may open other repo files)."""
+    static = frozenset(t for ts in spec.unit_texts.values()
+                       for t in control.text_hits(ts, static_text))  # fmt: skip
+    static_units = sorted(u for u, ts in spec.unit_texts.items() if static & set(ts))
+    hits, missing, ok = {}, [], 0
+    for run in read_runs(tier_log(ctx.paths, tier)).values():
+        if not run.end or run.end["outcome"] != "ok":
+            continue
+        ok += 1
+        log = ctx.paths.exp / CLI_LOGS / f"{run.run_id}.log"
+        if not log.exists():
+            missing.append(run.run_id)
+            continue
+        found = control.leak_hits(spec, log.read_text(errors="replace"),
+                                  run.end.get("unit_outcomes", {}), static)  # fmt: skip
+        hits |= {u: {"run_id": run.run_id, "texts": sorted(ts)} for u, ts in found.items()}
+    sol, ctl = tier_verdicts(ctx, stages["label"]), tier_verdicts(ctx, tier)
+    kept = {u: v for u, v in ctl.items() if u not in static_units}
+    return {"tier": tier, "control": spec.name, "runs_ok": ok, "logs_missing": missing,
+            "units_with_hits": hits, "static_doc_texts": sorted(static),
+            "static_doc_units": static_units,
+            "without_static_doc_units": CONTROL_STATS[spec.kind](sol, kept)}  # fmt: skip
 
 
 def _rate(v: Verdicts, ids: Sequence[str], pred: Callable[[str], bool]) -> float | None:

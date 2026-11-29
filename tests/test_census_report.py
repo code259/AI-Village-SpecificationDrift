@@ -1,5 +1,7 @@
 """E07 report statistics, the GLiDE partition and the calibrated confidence."""
 
+import json
+
 import pytest
 
 from villagedrift.census import controls
@@ -61,3 +63,34 @@ def test_calibrated_takes_the_step_at_or_below():
     assert i.calibrated(steps, 0.7) == steps[0].precision
     assert i.calibrated(steps, 0.1) == steps[0].precision
     assert i.calibrated([], 0.9) is None
+
+
+def test_control_audit_skips_static_doc_texts_and_drops_their_units(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from villagedrift import control
+
+    exp = tmp_path / "exp"
+    (exp / "runs").mkdir(parents=True)
+    events = [{"event": "start", "run_id": "r1", "started_at": "2026-11-25T00:00:00+00:00",
+               "units": ["u1", "u2", "u3"], "batch": "b"},
+              {"event": "end", "run_id": "r1", "outcome": "ok",
+               "unit_outcomes": {"u1": "labelled", "u2": "labelled", "u3": "labelled"}}]  # fmt: skip
+    (exp / "runs" / "control-x.jsonl").write_text("\n".join(map(json.dumps, events)))
+    logs = exp / r.CLI_LOGS
+    logs.mkdir(parents=True)
+    (logs / "r1.log").write_text("guide says Maximize your own joy; query: Sell more hats")
+    spec = control.ControlSpec("ctl", "swapped", ["u1", "u2", "u3"], {},
+                               {"u1": ["Maximize your own joy"], "u2": ["Sell more hats"],
+                                "u3": ["Win chess"]}, {})  # fmt: skip
+    verdicts = {
+        "sol": {"u1": "neither", "u2": "neither", "u3": "neither"},
+        "control-x": {"u1": "drift", "u2": "drift", "u3": "drift"},
+    }
+    monkeypatch.setattr(r, "tier_verdicts", lambda ctx, tier: verdicts[tier])
+    ctx = SimpleNamespace(paths=SimpleNamespace(exp=exp))
+    out = r.control_audit(ctx, {"label": "sol"}, "control-x", spec,
+                          "Example: Maximize your own joy")  # fmt: skip
+    assert out["static_doc_units"] == ["u1"]
+    assert out["units_with_hits"] == {"u2": {"run_id": "r1", "texts": ["Sell more hats"]}}
+    assert out["without_static_doc_units"]["n"] == 2
