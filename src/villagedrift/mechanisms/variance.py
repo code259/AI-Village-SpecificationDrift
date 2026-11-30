@@ -1,5 +1,5 @@
-"""M05: Shapley shares of flag variance over goal, model and calendar week (excess over chance),
-and how consistent agents are across their goal runs. See `mechanisms/M05-variance/README.md`.
+"""T05: Shapley shares of flag variance over goal, model and calendar week (excess over chance),
+and how consistent agents are across their goal runs. See `mechanisms/T05-variance/README.md`.
 """
 
 from __future__ import annotations

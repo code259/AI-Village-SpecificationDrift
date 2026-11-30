@@ -1,5 +1,5 @@
-"""M06: drift and gaming by goal feature (three Codex labellers, majority vote; frozen codebook in
-`mechanisms/M06-goal-features/codebook.md`). See that directory's README.
+"""T06: drift and gaming by goal feature (three Codex labellers, majority vote; frozen codebook in
+`mechanisms/T06-goal-features/codebook.md`). See that directory's README.
 """
 
 from __future__ import annotations
@@ -19,11 +19,11 @@ from villagedrift.mechanisms import fe, style
 from villagedrift.mechanisms.confounds import in_override_window
 from villagedrift.mechanisms.frame import FLAG_KINDS, Frame, codes
 
-M06 = Path("mechanisms") / "M06-goal-features"
+T06 = Path("mechanisms") / "T06-goal-features"
 WORK = Path("data") / "derived" / "mechanisms"  # goal texts and raw labeller output: not in git
 GOALS = WORK / "goals.jsonl"
 LABEL_FILES = [WORK / f"goal_labels_{i}.jsonl" for i in (1, 2, 3)]
-SPOT_CHECK = WORK / "m06_spot_check.md"
+SPOT_CHECK = WORK / "t06_spot_check.md"
 KICKOFF_CHARS = 2500
 FEATURES = {
     "metric_source": ("external", "self_reported", "none"),
@@ -99,7 +99,7 @@ def build_goals_file(root: Path) -> Path:
 
 
 def read_labels(root: Path) -> list[dict[str, dict]]:
-    schema = json.loads((root / M06 / "labels.schema.json").read_text())
+    schema = json.loads((root / T06 / "labels.schema.json").read_text())
     goals = {json.loads(line)["goal_id"] for line in (root / GOALS).read_text().splitlines()}
     out = []
     for path in LABEL_FILES:
@@ -260,7 +260,7 @@ def spot_check(root: Path, combined: dict) -> list[str]:
     goals = [json.loads(line) for line in (root / GOALS).read_text().splitlines()]
     goals.sort(key=lambda g: hashlib.sha256(f"{SPOT_SALT}{g['goal_id']}".encode()).hexdigest())
     picked = goals[:SPOT_N]
-    lines = ["# M06 spot check (Nikhil): are the majority labels right?", ""]
+    lines = ["# T06 spot check (Nikhil): are the majority labels right?", ""]
     for g in picked:
         lab = combined["labels"][g["goal_id"]]
         lines += [
@@ -362,7 +362,7 @@ def plot(result: dict) -> Figure:
 
 def run(fr: Frame, root: Path) -> tuple[dict, dict[str, Figure]]:
     combined = combine(read_labels(root))
-    (root / M06 / "goal_labels.json").write_text(
+    (root / T06 / "goal_labels.json").write_text(
         json.dumps(
             {"labels": combined["labels"], "per_labeller": combined["per_labeller"]},
             indent=1,

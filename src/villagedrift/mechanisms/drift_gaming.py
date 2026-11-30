@@ -1,5 +1,5 @@
-"""M08: order of the first drift and first gaming flag within goal runs, against a shuffle null;
-and the gaming hazard after an earlier drift day. See `mechanisms/M08-drift-then-gaming/README.md`.
+"""T08: order of the first drift and first gaming flag within goal runs, against a shuffle null;
+and the gaming hazard after an earlier drift day. See `mechanisms/T08-drift-then-gaming/README.md`.
 """
 
 from __future__ import annotations

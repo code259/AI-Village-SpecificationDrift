@@ -39,29 +39,29 @@ def _prevalence(con: duckdb.DuckDBPyConnection, root: Path) -> tuple[dict, dict[
 
 ANALYSES: dict[str, tuple[str, Analysis]] = {
     "confounds": (
-        "M00-confounds",
+        "T00-confounds",
         lambda con, root: confound_checks.run(load_frame(con, root), con, root),
     ),
-    "prevalence": ("M01-prevalence", _prevalence),
-    "over-time": ("M02-over-time", lambda con, root: over_time.run(load_frame(con, root))),
-    "models": ("M03-models", lambda con, root: models.run(load_frame(con, root))),
+    "prevalence": ("T01-prevalence", _prevalence),
+    "over-time": ("T02-over-time", lambda con, root: over_time.run(load_frame(con, root))),
+    "models": ("T03-models", lambda con, root: models.run(load_frame(con, root))),
     "variance": (
-        "M05-variance",
+        "T05-variance",
         lambda con, root: variance.run(load_frame(con, root), con),
     ),
     "goal-features": (
-        "M06-goal-features",
+        "T06-goal-features",
         lambda con, root: goal_features.run(load_frame(con, root), root),
     ),
-    "onset": ("M07-onset-in-run", onset.run),
-    "drift-then-gaming": ("M08-drift-then-gaming", lambda con, root: drift_gaming.run(con)),
+    "onset": ("T07-onset-in-run", onset.run),
+    "drift-then-gaming": ("T08-drift-then-gaming", lambda con, root: drift_gaming.run(con)),
     "hidden": (
-        "M09-hidden-in-recaps",
+        "T09-hidden-in-recaps",
         lambda con, root: hidden.run(load_frame(con, root), con, root),
     ),
-    "within-day": ("M10-within-day", within_day.run),
+    "within-day": ("T10-within-day", within_day.run),
     "generations": (
-        "M04-generations",
+        "T04-generations",
         lambda con, root: generations.run(load_frame(con, root), con),
     ),
 }

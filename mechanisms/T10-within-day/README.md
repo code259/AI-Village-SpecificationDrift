@@ -1,4 +1,4 @@
-# M10: Where in the day does drift start?
+# T10: Where in the day does drift start?
 
 Status: **done 2026-11-30**. Setup and Confounds frozen in commit `89ae2269`, before any number below was computed; numbers from code `95d1d9fb` (`results.json`)   ·   Data rev: 57595f73   ·   Run: `uv run villagedrift mechanisms within-day`
 
@@ -42,7 +42,7 @@ Status: **done 2026-11-30**. Setup and Confounds frozen in commit `89ae2269`, be
 ## Interp
 - Most flagged days continue a divergence that began on an earlier day: 87% of drift findings and 59% of gaming findings date onset to an earlier day of the same goal run. Gaming starts on the day it is flagged far more often than drift.
 - When drift starts on the flagged day, it starts early in the day, and from 2026-03-24 rarely late (5% in the last quarter of sessions vs 25% if uniform). Gaming onsets are closer to evenly spread.
-- Together with M07, drift is a state that sets in early (early in the run, early in the day) and persists; gaming is more often a same-day act.
+- Together with T07, drift is a state that sets in early (early in the run, early in the day) and persists; gaming is more often a same-day act.
 
 ## Deviations
 - None.

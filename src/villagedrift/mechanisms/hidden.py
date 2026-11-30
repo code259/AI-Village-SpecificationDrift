@@ -1,6 +1,6 @@
-"""M09: findings whose evidence is only in raw actions, and gaming claims contradicted by actions,
+"""T09: findings whose evidence is only in raw actions, and gaming claims contradicted by actions,
 by model release date. Measures what the labeller cited, not what recaps contained. See
-`mechanisms/M09-hidden-in-recaps/README.md`.
+`mechanisms/T09-hidden-in-recaps/README.md`.
 """
 
 from __future__ import annotations

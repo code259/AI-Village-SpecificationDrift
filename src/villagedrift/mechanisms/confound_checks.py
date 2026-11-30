@@ -1,6 +1,6 @@
-"""M00: checks of the census labels against confounds the trends must handle: goal overrides the
+"""T00: checks of the census labels against confounds the trends must handle: goal overrides the
 labeller could not see, labeller error by lab and era, and activity. See
-`mechanisms/M00-confounds/README.md`.
+`mechanisms/T00-confounds/README.md`.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from villagedrift.mechanisms import fe, style
 from villagedrift.mechanisms.frame import FLAG_KINDS, Frame, codes, lineages
 
 DERIVED = Path("data") / "derived" / "main-village"
-READS_OUT = Path("data") / "derived" / "mechanisms" / "m00_rest_reads.json"  # raw text: not in git
+READS_OUT = Path("data") / "derived" / "mechanisms" / "t00_rest_reads.json"  # raw text: not in git
 E09 = Path("experiments") / "E09-final-validation"
 WINDOWS = {  # CHANGELOG override windows, inclusive PT days
     "charity overrides": (date(2026, 3, 31), date(2026, 4, 27)),

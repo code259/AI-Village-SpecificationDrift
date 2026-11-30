@@ -1,4 +1,4 @@
-# M02: How did drift and gaming change over time?
+# T02: How did drift and gaming change over time?
 
 Status: **done 2026-11-30**. Setup and Confounds frozen in commit `8182509b`, before any number below was computed; numbers from code `9b8a7090` (`results.json`)   ·   Data rev: 57595f73   ·   Census DB code `46037f54`   ·   Run: `uv run villagedrift mechanisms over-time`
 
@@ -16,13 +16,13 @@ Status: **done 2026-11-30**. Setup and Confounds frozen in commit `8182509b`, be
 - **D. Scaffold changes.** For each change in the list below: the within-agent, within-goal difference in flag rate, after minus before, over each agent's last 10 active days before and first 10 on or after the date, using only (agent, goal key) pairs with days on both sides. Weighted by pair days; bootstrap over pairs; Bonferroni-adjusted 95% CIs (14 dates). A date with no such pair is reported as not separable from the goal change.
   - Dates (CHANGELOG): 2025-05-02 chat while on computer; 2025-07-16 human use; 2025-09-30 Claude thinking re-enabled; 2025-10-22 "keep working until the end of each day"; 2025-12-04 "don't do nothing"; 2026-02-10 auto-nudger on; 2026-02-25 rooms; 2026-03-24 perma-computer-use; 2026-06-29 hours 4 h → 8 h and GitLab; 2026-07-06 individual goals; 2026-08-20 auto-nudger off; 2026-09-17 atomic consolidation; 2026-10-05 memory rework; 2026-10-20 `pause` removed.
 - **Figures:** (1) monthly drift and gaming rates, raw and roster-adjusted, with scaffold-change dates marked on the time axis and the individual-goal era shaded; (2) a forest plot of the scaffold-change differences.
-- Descriptive; no decision rule. Rates are as labelled: the M01 correction is a constant factor and does not change a trend; error rates that differ by era are checked in M00.
+- Descriptive; no decision rule. Rates are as labelled: the T01 correction is a constant factor and does not change a trend; error rates that differ by era are checked in T00.
 
 ## Confounds and mitigations
 - **Goals change with time.** Village goals change about weekly, so the monthly rate is largely which goals ran. B and C hold the model mix fixed but not the goal; goal fixed effects would absorb most of the time variation, since each goal occupies one stretch of time. D compares within agent and goal.
 - **Roster.** Models joined and left over the frame (CHANGELOG roster). B and C2–C3 hold the model mix fixed.
 - **Exposure.** Village hours changed (4 h to 8 h/day on 2026-06-29, plus temporary changes); C3 adds activity.
-- **Within-goal time.** Inside a goal, days later in the goal may flag more (M07); D's before and after windows confound the change with time into the goal.
+- **Within-goal time.** Inside a goal, days later in the goal may flag more (T07); D's before and after windows confound the change with time into the goal.
 - **Several changes on nearby dates** (e.g. 2026-03-11 to 03-24): D attributes a difference to the named date only.
 - **Multiple comparisons:** Bonferroni over the 14 dates.
 - **Seen before freezing:** the E07 scaffold-discontinuity control and the E09 C2 reads (21 of 103 changelog dates with a raw jump; 9 of 10 checkable dates with no within-goal change).
@@ -55,8 +55,8 @@ Status: **done 2026-11-30**. Setup and Confounds frozen in commit `8182509b`, be
 
 ## Interp
 - Drift rises over the frame and gaming does not. Holding the model mix fixed makes the drift slope steeper (+44 vs +26 pp/year): the same models are flagged for drift more often later in the frame. Adding activity does not change it.
-- The slopes do not separate time from goals: from 2026-07-06 most agents work on long individual goals, and the rise in drift falls in that period. Goal type (M06) and days into a goal (M07) are the open explanations.
-- Three scaffold changes come with a within-agent, within-goal shift: two prompt or nudge changes with more gaming, perma-computer-use with more drift. Each rests on 7–13 agent-goal pairs, and the windows also cover days later in the goal (M07), so these are leads, not effects. The dates before 2026 with a large raw jump in E07/E09 C2 mostly could not be checked within goal here either.
+- The slopes do not separate time from goals: from 2026-07-06 most agents work on long individual goals, and the rise in drift falls in that period. Goal type (T06) and days into a goal (T07) are the open explanations.
+- Three scaffold changes come with a within-agent, within-goal shift: two prompt or nudge changes with more gaming, perma-computer-use with more drift. Each rests on 7–13 agent-goal pairs, and the windows also cover days later in the goal (T07), so these are leads, not effects. The dates before 2026 with a large raw jump in E07/E09 C2 mostly could not be checked within goal here either.
 - The 4 h → 8 h change cannot be checked within goal; C3's activity term is the only exposure adjustment.
 
 ## Deviations

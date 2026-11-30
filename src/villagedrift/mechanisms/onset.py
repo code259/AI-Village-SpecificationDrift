@@ -1,6 +1,6 @@
-"""M07: when the first drift (or gaming) flag appears within a goal run: discrete-time hazard by
+"""T07: when the first drift (or gaming) flag appears within a goal run: discrete-time hazard by
 run day, raw and adjusted for calendar week and model; and where the labeller dated onset. See
-`mechanisms/M07-onset-in-run/README.md`.
+`mechanisms/T07-onset-in-run/README.md`.
 """
 
 from __future__ import annotations

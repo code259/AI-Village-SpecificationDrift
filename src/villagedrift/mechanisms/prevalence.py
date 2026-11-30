@@ -1,8 +1,8 @@
-"""M01: share of agent-days with drift, gaming or either, raw and corrected for labeller error.
+"""T01: share of agent-days with drift, gaming or either, raw and corrected for labeller error.
 
 Corrected rate = census rate x precision / recall (E09 test split): flagged days are true
 positives (a share `precision` of them) plus false positives, and true positives are a share
-`recall` of all true cases. See `mechanisms/M01-prevalence/README.md`.
+`recall` of all true cases. See `mechanisms/T01-prevalence/README.md`.
 """
 
 from __future__ import annotations
