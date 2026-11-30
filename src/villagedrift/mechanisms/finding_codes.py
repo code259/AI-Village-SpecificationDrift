@@ -27,7 +27,7 @@ DERIVED = Path("data") / "derived" / "main-village"
 WORK = Path("data") / "derived" / "mechanisms" / "finding_codes"  # raw text: not in git
 PACKET = Path("tools") / "finding-codes" / "packet.html"
 N_BATCHES = 20
-BATCH_SALT = "m00-batch:"
+BATCH_SALT = {1: "m00-batch:", 2: "m00-batch-pass2:"}  # pass 2 deals findings to other workers
 SAMPLE_SALT = "m00-codes:"
 SAMPLE = {"drift": 36, "gaming": 24}
 MAX_PER_AGENT = 2  # per kind in the validation sample
@@ -126,13 +126,17 @@ def coder_item(f: dict, owner: dict[tuple[str, str], str], names: dict[str, str]
     }
 
 
-def build_batches(root: Path) -> dict:
+def pass_dir(root: Path, pass_no: int) -> Path:
+    return root / WORK / ("" if pass_no == 1 else f"pass{pass_no}")
+
+
+def build_batches(root: Path, pass_no: int = 1) -> dict:
     findings = load_findings(root)
     con, names = record_con(root)
     owner = owners(con, findings)
-    out = root / WORK / "input"
+    out = pass_dir(root, pass_no) / "input"
     out.mkdir(parents=True, exist_ok=True)
-    order = sorted(findings, key=lambda f: _h(BATCH_SALT, f["finding_id"]))
+    order = sorted(findings, key=lambda f: _h(BATCH_SALT[pass_no], f["finding_id"]))
     agents = sorted(set(names.values()))
     for b in range(N_BATCHES):
         batch = order[b::N_BATCHES]
@@ -230,11 +234,11 @@ def build_packet(root: Path) -> dict:
 # ---- coder output, baseline and scoring ----------------------------------------------
 
 
-def read_codes(root: Path, findings: list[dict]) -> dict[int, dict]:
+def read_codes(root: Path, findings: list[dict], pass_no: int = 1) -> dict[int, dict]:
     schema = json.loads((root / M00 / "codes.schema.json").read_text())
     kinds = {f["finding_id"]: f["kind"] for f in findings}
     codes: dict[int, dict] = {}
-    for path in sorted((root / WORK / "output").glob("batch_*.jsonl")):
+    for path in sorted((pass_dir(root, pass_no) / "output").glob("batch_*.jsonl")):
         for line in path.read_text().splitlines():
             if not line.strip():
                 continue

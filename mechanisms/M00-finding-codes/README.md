@@ -26,3 +26,7 @@ Status: **Setup, codebook and Confounds frozen 2026-11-30**, before any finding 
 ## Interp
 
 ## Deviations
+- **Second independent coder pass (2026-11-30, after pass 1, before any pass-2 output and before Nikhil's labels).** Two problems with pass 1:
+  - **Input disturbance:** a first, slow build of the coder input kept running after it was stopped and rewrote batches 09–16 between 18:02 and 18:09 (batch 16 cut to 100 lines). The rewrites changed only the evidence `speaker` field (some items `-`); finding text and quotes are identical. Coders of batches 09–16 may have read either version.
+  - **Batch heterogeneity:** findings were dealt into batches at random, but coded rates differ between batches more than chance allows: `invented_metric` 0.52–0.78 by batch (permutation p = 0.0005; batches 07, 12 high, 13 low), `names_other` 0.13–0.36 (p = 0.009; batch 08 low). The code partly depends on the worker.
+  - **Change:** a second pass over all findings by 20 new workers, with findings dealt by a different hash (`m00-batch-pass2:`), so each finding is coded by two independent workers. Reported: coder–coder agreement per attribute (κ). Final code: the two passes' value where they agree; disagreements go to a third read (same codebook, fresh workers) and the majority is final. Nikhil's labels validate the final codes; pass 1 alone is also scored. Re-coding only the outlying batches was rejected (it selects on the result). The pass-2 brief (`worker_brief_pass2.md`) differs only in paths and a no-git line at the top.
