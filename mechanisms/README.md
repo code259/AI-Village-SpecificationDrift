@@ -18,6 +18,16 @@ One subdirectory per analysis (or group of closely related analyses), built from
 | [`T09-hidden-in-recaps`](T09-hidden-in-recaps/README.md) | Is the evidence more often only in raw actions for newer models? | done |
 | [`T10-within-day`](T10-within-day/README.md) | Where in the day does drift start? | done |
 
+### Mechanisms (plan: [`MECHANISMS.md`](MECHANISMS.md))
+
+| dir | question | status |
+|---|---|---|
+| [`M00-finding-codes`](M00-finding-codes/README.md) | Shared coder pass: invented metric, contraction vs expansion, about another agent, credit for others' work (mechanisms 1, 2, 4, 6) | coding; validation packet pending (Nikhil) |
+| [`M05-handoffs`](M05-handoffs/README.md) | Do self-handoffs carry drift forward? | done |
+| [`M07-corrections`](M07-corrections/README.md) | Do corrections work, and does that fade? | done |
+| [`M08-memory-and-claims`](M08-memory-and-claims/README.md) | Does drift written to memory or announced in chat stick? | done |
+| [`M09-goal-switch`](M09-goal-switch/README.md) | Does drift carry over when the goal changes? | done |
+
 ## Conventions
 - **README per analysis:** Question, Setup, Confounds and mitigations (both frozen and committed before running; the commit is named in the status line), Results, Interp, Deviations. Facts and numbers only.
 - **Reproducible:** every number comes from `results.json`, written by the command; it records the dataset revision, the code commit and the census build.

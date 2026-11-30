@@ -1,6 +1,6 @@
 # M09: Does drift carry over when the goal changes?
 
-Status: **Setup and Confounds frozen 2026-11-30**, before any number below was computed   ·   Data rev: 57595f73   ·   Plan: `mechanisms/MECHANISMS.md` #9   ·   Run: `uv run villagedrift mechanisms goal-switch`
+Status: **done 2026-11-30**. Setup and Confounds frozen in commit `6b4f1daa`, before any number below was computed; numbers from code `37bcfde6` (`results.json`)   ·   Data rev: 57595f73   ·   Plan: `mechanisms/MECHANISMS.md` #9   ·   Run: `uv run villagedrift mechanisms goal-switch`
 
 ## Question
 - When an agent moves to a new goal, is it more likely to drift early in the new run if it was drifting at the end of the old one, does that grow with time spent on the old goal, and does its new working spec resemble its old one?
@@ -21,7 +21,25 @@ Status: **Setup and Confounds frozen 2026-11-30**, before any number below was c
 <!-- Everything above is frozen before running. -->
 
 ## Results
+![Carryover across a goal switch](fig.png)
+
+- 528 goal switches by the same agent; 121 previous runs ended on a drift day, 70 on a gaming day.
+- **A. Carryover** (any flag in the first 3 days of the new run):
+
+  | kind | after a flagged end | after a clean end | difference, same new goal | difference, same agent |
+  |---|---|---|---|---|
+  | drift | 0.50 [0.38, 0.61] | 0.27 [0.20, 0.34] | +16 pp [+5, +26] | +18 pp [+5, +31] |
+  | gaming | 0.27 [0.13, 0.44] | 0.24 [0.16, 0.33] | +14 pp [+3, +25] | −6 pp [−22, +11] |
+
+- **B. Dose** (drifted ends only; per log active day of the previous run): +0.60 [−1.49, +0.64]; not estimable with useful precision.
+- **C. Text carryover** (185 drift findings in new runs' first 3 days): overlap with the agent's own last previous-run spec 0.038 [0.027, 0.050] vs another agent's 0.014 [0.010, 0.020]; difference +0.023 [+0.012, +0.035].
+- **D.** 75 findings (62 drift, 13 gaming; 71 agent-days) date their onset before the run started.
 
 ## Interp
+- Drift carries over: an agent that ended its previous goal drifting is about twice as likely to drift in the first three days of the next goal (0.50 vs 0.27), compared both with other agents switching to the same goal (+16 pp) and with the same agent's other switches (+18 pp). The within-agent comparison rules out a fixed agent tendency as the whole explanation.
+- Gaming does not carry over within agent (−6 pp, CI −22 to +11): the association across agents (+14 pp) is the agent's tendency, not carryover.
+- The new drift spec shares a little more wording with the agent's own previous spec than with another agent's (0.038 vs 0.014): some content carries over, but specs are mostly new.
+- Time on the old goal does not measurably change carryover.
 
 ## Deviations
+- None.

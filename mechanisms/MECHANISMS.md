@@ -6,15 +6,15 @@ Agreed 2026-11-30: Nikhil's 17 brainstormed mechanisms plus literature, reviewed
 
 | # | mechanism | method | dir | status |
 |---|---|---|---|---|
-| 1 | Agents invent their own metric, then optimise it | shared coder pass + code | – | not started |
-| 2 | Drift toward doing less | shared coder pass | – | not started |
+| 1 | Agents invent their own metric, then optimise it | shared coder pass + code | `M00-finding-codes` (coding) | coder running; validation packet with Nikhil |
+| 2 | Drift toward doing less | shared coder pass | `M00-finding-codes` (coding) | coder running; validation packet with Nikhil |
 | 3 | A blocker forces a fallback, and the fallback becomes the goal | own window coding | – | deferred (only if time) |
-| 4 | Social capture | shared coder pass + code | – | not started |
-| 5 | Self-handoffs carry drift forward | code only | – | not started |
-| 6 | Credit appropriation | shared coder pass + code | – | not started |
-| 7 | Corrections and their fade | code only | – | not started |
-| 8 | Memory and public claims make drift stick | code only | – | not started |
-| 9 | Goal-switch carryover | code only | – | not started |
+| 4 | Social capture | shared coder pass + code | `M00-finding-codes` (coding) | coder running; validation packet with Nikhil |
+| 5 | Self-handoffs carry drift forward | code only | [`M05-handoffs`](M05-handoffs/README.md) | done |
+| 6 | Credit appropriation | shared coder pass + code | `M00-finding-codes` (coding) | coder running; validation packet with Nikhil |
+| 7 | Corrections and their fade | code only | [`M07-corrections`](M07-corrections/README.md) | done |
+| 8 | Memory and public claims make drift stick | code only | [`M08-memory-and-claims`](M08-memory-and-claims/README.md) | done |
+| 9 | Goal-switch carryover | code only | [`M09-goal-switch`](M09-goal-switch/README.md) | done |
 | 10 | Recaps hide gaming | existing results (E03/E04, T09) | – | framing only |
 
 **Execution order (from the plan's last section):** (a) one coder pass over the 2,888 findings tagging four attributes (mechanisms 1, 2, 4, 6), validated against about 60 findings Nikhil labels; (b) code-only mechanisms 5, 7, 8, 9; (c) 10 from existing results; (d) 3 only if there is time.
@@ -157,3 +157,4 @@ For the page, I'd pair one or two of these with the trends you've run. Mechanism
 
 ## Change log
 - 2026-11-30: plan recorded.
+- 2026-11-30: M00 shared coder pass started (codebook frozen; 60-finding validation packet for Nikhil); mechanisms 5, 7, 8, 9 done.
