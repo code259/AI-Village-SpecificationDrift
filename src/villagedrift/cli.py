@@ -16,6 +16,7 @@ from villagedrift.db import connect, register_views
 from villagedrift.derive import DERIVED_TABLES, derive
 from villagedrift.evalset import commands as eval_commands
 from villagedrift.ingest import ingest
+from villagedrift.mechanisms import commands as mechanisms_commands
 from villagedrift.records import fetch_record
 from villagedrift.screen import commands as screen_commands
 
@@ -147,6 +148,7 @@ def main() -> None:
     eval_commands.add_parser(sub)
     screen_commands.add_parser(sub)
     census_commands.add_parser(sub)
+    mechanisms_commands.add_parser(sub)
 
     args = p.parse_args()
     if args.cmd == "bundle" and args.agent and args.day is None:
@@ -170,6 +172,8 @@ def main() -> None:
         screen_commands.run_command(args)
     elif args.cmd == "census":
         census_commands.run(args)
+    elif args.cmd == "mechanisms":
+        mechanisms_commands.run(args)
 
 
 if __name__ == "__main__":
