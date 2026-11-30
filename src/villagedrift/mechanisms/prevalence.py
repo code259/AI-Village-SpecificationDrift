@@ -12,7 +12,6 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
-from pathlib import Path
 
 import duckdb
 import numpy as np
@@ -48,7 +47,7 @@ def load_days(con: duckdb.DuckDBPyConnection) -> list[Day]:
     rows = con.execute(
         "SELECT unit_id, agent_id, agent_model, goal_key, day, final_verdict, final_tier, "
         "final_confidence, n_drift_findings + n_gaming_findings FROM agent_days ORDER BY unit_id"
-    ).fetchall()  # fmt: skip
+    ).fetchall()
     return [Day(*r) for r in rows]
 
 
@@ -69,8 +68,9 @@ def beta_params(estimate: float, ci: Sequence[float]) -> tuple[float, float]:
     return estimate * k, (1 - estimate) * k
 
 
-def measurement_ci(rate_: float, precision: dict, recall: dict, seed: int = BOOTSTRAP_SEED,
-                   draws: int = MC_DRAWS) -> list[float]:  # fmt: skip
+def measurement_ci(
+    rate_: float, precision: dict, recall: dict, seed: int = BOOTSTRAP_SEED, draws: int = MC_DRAWS
+) -> list[float]:
     """95% interval of the corrected rate from independent beta draws of precision and recall."""
     rng = np.random.default_rng(seed)
     p = rng.beta(*beta_params(precision["estimate"], precision["ci"]), draws)
@@ -84,8 +84,9 @@ class Clustered:
     cluster: str
 
 
-def generalisation_ci(days: Sequence[Day], positive: Sequence[str],
-                      key: Callable[[Day], str]) -> list[float] | None:  # fmt: skip
+def generalisation_ci(
+    days: Sequence[Day], positive: Sequence[str], key: Callable[[Day], str]
+) -> list[float] | None:
     """Cluster-bootstrap CI of the census rate over clusters given by `key`."""
     units = [Clustered(key(d)) for d in days]
     flags = [d.verdict in positive for d in days]
@@ -127,15 +128,22 @@ def sensitivities(days: Sequence[Day], test: dict) -> dict:
     r = rate(days, either)
     return {
         "without_override_windows": point_rates(
-            [d for d in days if not in_override_window(d.day)], test["cant_tell_as_negative"]),
+            [d for d in days if not in_override_window(d.day)], test["cant_tell_as_negative"]
+        ),
         "without_nonstandard_harness": point_rates(
-            [d for d in days if not nonstandard_harness(d.model)], test["cant_tell_as_negative"]),
-        "cant_tell_as_positive": {"either": {
-            "census_rate": r,
-            "corrected": corrected(r, as_positive["positive_precision"]["estimate"],
-                                   as_positive["positive_recall"]["estimate"]),
-        }},
-    }  # fmt: skip
+            [d for d in days if not nonstandard_harness(d.model)], test["cant_tell_as_negative"]
+        ),
+        "cant_tell_as_positive": {
+            "either": {
+                "census_rate": r,
+                "corrected": corrected(
+                    r,
+                    as_positive["positive_precision"]["estimate"],
+                    as_positive["positive_recall"]["estimate"],
+                ),
+            }
+        },
+    }
 
 
 def descriptives(days: Sequence[Day]) -> dict:
@@ -149,7 +157,8 @@ def descriptives(days: Sequence[Day]) -> dict:
     return {
         "verdicts": dict(Counter(d.verdict for d in days)),
         "findings_per_flagged_day": {
-            "median": statistics.median(findings), "mean": statistics.fmean(findings),
+            "median": statistics.median(findings),
+            "mean": statistics.fmean(findings),
             "counts": {str(k): v for k, v in sorted(Counter(findings).items())},
         },
         "deciding_tier": {
@@ -160,7 +169,7 @@ def descriptives(days: Sequence[Day]) -> dict:
             "flagged": quantiles([d.confidence for d in flagged]),
             "not_flagged": quantiles([d.confidence for d in days if d not in flagged]),
         },
-    }  # fmt: skip
+    }
 
 
 def analyse(days: Sequence[Day], test: dict) -> dict:
@@ -188,9 +197,16 @@ def plot(result: dict) -> Figure:
         ax.plot([lo, hi], [y, y], color=colour, lw=3, solid_capstyle="round", alpha=0.35)
         ax.scatter(k["census_rate"], y, s=150, facecolor="white", edgecolor=colour, lw=2, zorder=3)
         ax.scatter(k["corrected"]["estimate"], y, s=150, color=colour, zorder=4)
-        ax.annotate(f"{k['corrected']['estimate']:.0%}", (hi, y), xytext=(12, 0),
-                    textcoords="offset points", va="center", color=colour, fontsize=14,
-                    weight="demibold")  # fmt: skip
+        ax.annotate(
+            f"{k['corrected']['estimate']:.0%}",
+            (hi, y),
+            xytext=(12, 0),
+            textcoords="offset points",
+            va="center",
+            color=colour,
+            fontsize=14,
+            weight="demibold",
+        )
     ax.set_yticks(list(ys), [ROW_LABEL[k] for k in ROWS])
     ax.set_ylim(-0.6, len(ROWS) - 0.4)
     ax.set_xlim(0, 0.6)
@@ -198,29 +214,19 @@ def plot(result: dict) -> Figure:
     ax.grid(axis="y", visible=False)
     style.header(
         fig,
-        ax,
         "Drift and gaming in AI Village agent-days",
         f"Share of agent-days (n = {result['n_days']:,})",
     )
-    _legend(fig)
+    style.key(
+        fig,
+        [
+            ("hollow", style.MUTED, "As labelled"),
+            ("filled", style.MUTED, "Corrected for labeller error (95% CI)"),
+        ],
+    )
     return fig
 
 
-def _legend(fig: Figure) -> None:
-    """Open vs filled marker key, top right, in the caption row."""
-    y = fig.axes[0].get_position().y1 + style.CAPTION_GAP
-    key = fig.add_axes([0.52, y - 0.01, 0.43, 0.06])
-    key.axis("off")
-    key.set_xlim(0, 1)
-    key.set_ylim(0, 1)
-    for x, filled, label in ((0.0, False, "As labelled"),
-                             (0.32, True, "Corrected for labeller error (95% CI)")):  # fmt: skip
-        key.scatter(x + 0.02, 0.5, s=90, facecolor=style.MUTED if filled else "white",
-                    edgecolor=style.MUTED, lw=1.8)  # fmt: skip
-        key.text(x + 0.06, 0.5, label, va="center", fontsize=12, color=style.MUTED)
-
-
-def run(con: duckdb.DuckDBPyConnection, test: dict, out_dir: Path) -> dict:
+def run(con: duckdb.DuckDBPyConnection, test: dict) -> tuple[dict, dict[str, Figure]]:
     result = analyse(load_days(con), test)
-    style.save(plot(result), out_dir)
-    return result
+    return result, {"fig": plot(result)}
