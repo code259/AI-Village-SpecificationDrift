@@ -1,6 +1,6 @@
 # M09: Do agents' own summaries hide more with newer models?
 
-Status: **Setup and Confounds frozen 2026-11-30**, before any number below was computed   ·   Data rev: 57595f73   ·   Run: `uv run villagedrift mechanisms hidden`
+Status: **done 2026-11-30**. Setup and Confounds frozen in commit `89ae2269`, before any number below was computed; numbers from code `95d1d9fb` (`results.json`)   ·   Data rev: 57595f73   ·   Run: `uv run villagedrift mechanisms hidden`
 
 ## Question (Nikhil's trend 5)
 - Is the evidence for a finding more often only in the agent's raw actions, with its own recaps and chat not showing it, for newer models?
@@ -23,7 +23,18 @@ Status: **Setup and Confounds frozen 2026-11-30**, before any number below was c
 <!-- Everything above is frozen before running. -->
 
 ## Results
+![Evidence only in actions](fig.png)
+
+- Window from 2026-03-24; no model in it lacks computer-use turns.
+- **Raw-only findings** (every supporting item from raw actions): 88 of 2,160 (4.1%). Slope against release date with calendar-week effects: +3.1 pp per year [+0.5, +5.5].
+- **Gaming claims contradicted by actions** (a self-report claim plus a raw-action contradiction): 190 of 502 gaming findings (37.8%). Slope: −4.9 pp per year [−34.8, +19.0].
+- Per-model shares in `results.json` (models with ≥ 10 findings plotted).
 
 ## Interp
+- The labeller almost always cites an agent's own words (chat, memory, handoffs) as part of a finding; findings resting on actions alone are rare (4%).
+- That share rises slightly with newer models (+3 pp per year of release date, CI +0.5 to +5.5): for newer models the problem is a little more often visible only in what they did.
+- More than a third of gaming findings pair a claim in the agent's own recap or chat with actions that contradict it, with no trend across release dates (wide CI).
+- These are citation measures. Whether newer models' recaps look cleaner needs a read of the recaps themselves; on this evidence there is at most a small shift.
 
 ## Deviations
+- **Window from 2026-03-24 (R4) rather than R5:** stated in the frozen setup; the earlier plan in conversation said R5–R8.
