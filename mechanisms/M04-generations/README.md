@@ -1,6 +1,6 @@
 # M04: Do newer models drift and game less, and do they recover more?
 
-Status: **Setup and Confounds frozen 2026-11-29**, before any number below was computed   ·   Data rev: 57595f73   ·   Census DB code `46037f54`   ·   Run: `uv run villagedrift mechanisms generations`
+Status: **done 2026-11-30**. Setup and Confounds frozen in commit `8182509b`, before any number below was computed; numbers from code `9b8a7090` (`results.json`)   ·   Data rev: 57595f73   ·   Census DB code `46037f54`   ·   Run: `uv run villagedrift mechanisms generations`
 
 ## Question
 - Across model generations, do drift and gaming fall together, or does one fall while the other does not? Once a model drifts, do newer models return to the goal more often?
@@ -28,7 +28,40 @@ Status: **Setup and Confounds frozen 2026-11-29**, before any number below was c
 <!-- Everything above is frozen before running. -->
 
 ## Results
+![Drift and gaming by release date](fig.png)
+
+- 55 models, 5,945 days. Release dates: 18 models from the snapshot date, the rest from their first day. Claude 3 Opus (released 2024-02-29) joined 2026-09-24; GPT-4o, Claude 3.5 Sonnet and o1 joined 4–14 months after release.
+- **Slopes against release date** (pp per year of release date, goal-cluster 95% CI):
+
+  | fixed effects | drift | gaming | drift − gaming |
+  |---|---|---|---|
+  | day | −3 [−25, +12] | +6 [−5, +16] | −9 [−34, +10] |
+  | goal × day | −8 [−22, +4] | −6 [−24, +5] | −2 [−24, +23] |
+  | day, without DeepSeek-V3.2 and Claude 3 Opus | −9 [−32, +10] | **+10 [+2, +19]** | −19 [−44, +3] |
+  | goal × day, without them | −11 [−24, +2] | +2 [−2, +7] | −13 [−27, +1] |
+
+- **Within lineages** (same-day or same-goal difference, release order):
+
+  ![Lineages](fig-lineages.png)
+
+  - GPT 4.1 → 5.5: drift falls at each release (+52 → −42 pp); gaming stays below 0.
+  - Claude Opus 4 → 4.8: drift near 0 until 4.7 (+24), then 4.8 at −27; gaming above 0 through 4.7, then −15 at 4.8. Opus 5 and 5.5 (no shared goal) have the highest Opus gaming (+27, +42).
+  - Claude Sonnet 4.5 → 5.5: drift falls after 4.6 (+13 → −26 → −54 pp, the last two without a shared goal).
+- **Recovery from drift** (next active day in the same goal run has no drift):
+
+  ![Recovery](fig-recovery.png)
+
+  - Pooled 0.20 (45 models with ≥ 5 transitions); slope −9 pp/year [−19, +3].
+  - Two-day version: pooled 0.11; slope −7 pp/year [−14, +1].
 
 ## Interp
+- No slope of drift or gaming against release date has a CI that excludes 0 in the frozen analysis. The divergence Nikhil hypothesised (gaming falls with newer models, drift does not) is not seen: the point estimates go the other way (drift down, gaming up) and the intervals cover zero.
+- Without the two models with unusual scaffold settings, newer models game more than same-day peers (+10 pp per year, day fixed effects), but not when compared on the same goal (+2 [−2, +7]). The goals newer models were given (mostly unshared individual goals) are the likely source.
+- Lineages move in different directions: drift falls along GPT and Sonnet, gaming rises in the newest Opus models. A single "newer models" trend averages these.
+- Recovery is low throughout (1 in 5 drift days is followed by a day without drift) and does not rise with newer models; if anything it falls.
+- The Fable 5 hint (drift high, gaming near 0) holds for Fable 5 (+37 pp drift, 0 gaming on the same goal and day) but does not generalise to its lineage or to newer models.
 
 ## Deviations
+- **Per-model points are M03's peer differences, not rates** (follows M03's estimator change): the y-axis is percentage points vs peers. Slopes are as frozen.
+- **Lineage lines moved to their own figure** (`fig-lineages.png`): drawn on the main figure they crossed and obscured the points.
+- **Recovery uses models with ≥ 5 transitions** (not stated in the setup) so that single transitions do not give rates of 0 or 1.

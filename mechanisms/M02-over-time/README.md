@@ -1,6 +1,6 @@
 # M02: How did drift and gaming change over time?
 
-Status: **Setup and Confounds frozen 2026-11-29**, before any number below was computed   ·   Data rev: 57595f73   ·   Census DB code `46037f54`   ·   Run: `uv run villagedrift mechanisms over-time`
+Status: **done 2026-11-30**. Setup and Confounds frozen in commit `8182509b`, before any number below was computed; numbers from code `9b8a7090` (`results.json`)   ·   Data rev: 57595f73   ·   Census DB code `46037f54`   ·   Run: `uv run villagedrift mechanisms over-time`
 
 ## Question
 - How did the drift and gaming rates move from April 2025 to November 2026, how much of that movement is the changing roster of models, and did any scaffold change shift them?
@@ -30,7 +30,34 @@ Status: **Setup and Confounds frozen 2026-11-29**, before any number below was c
 <!-- Everything above is frozen before running. -->
 
 ## Results
+![Monthly drift and gaming rates](fig.png)
+
+- **A, B. Monthly rates** (n per month 88–1,007; table in `results.json`):
+  - Drift: 0.10–0.14 in Apr–Jun 2025; peak 0.50 in Sep 2025; 0.09–0.20 from Dec 2025 to Apr 2026; then rising each month from 0.29 (Jun 2026) to 0.64 (Nov 2026).
+  - Gaming: peaks at 0.24–0.27 (Jul–Aug 2025) and 0.37–0.38 (Jan–Feb 2026); 0.05–0.18 from Mar 2026 on.
+  - The roster-adjusted path follows the raw one in shape; in Apr–May 2025 it falls just below 0 (−0.02, −0.01), a linear-model artefact.
+- **C. Trend slopes** (percentage points per year, goal-cluster 95% CI):
+
+  | model | drift | gaming |
+  |---|---|---|
+  | time only | +26 [+12, +42] | −3 [−16, +8] |
+  | + model fixed effects | +44 [+24, +64] | −6 [−18, +5] |
+  | + model fixed effects + activity | +43 [+22, +64] | −8 [−19, +4] |
+
+- **D. Scaffold changes** (same agent and goal, 10 active days after − before; Bonferroni 95% CI over 14 dates):
+
+  ![Scaffold changes](fig-scaffold.png)
+
+  - CI excludes 0: 2025-10-22 "keep working until the end of each day", gaming +0.19 [+0.04, +0.36] (7 pairs); 2026-02-10 auto-nudger on, gaming +0.13 [+0.02, +0.27] (12 pairs); 2026-03-24 perma-computer-use, drift +0.12 [+0.02, +0.25] (13 pairs).
+  - CI touches 0: 2025-05-02 drift +0.08 [0.00, +0.17]; 2025-10-22 drift +0.13 [0.00, +0.41]; 2026-02-10 drift −0.17 [−0.50, 0.00]; 2026-10-20 drift +0.10 [−0.00, +0.21].
+  - Not separable (no agent on one goal across the date): 2025-07-16 human helpers, 2026-06-29 hours 4 h → 8 h, 2026-07-06 individual goals.
+  - The four individual-goal-era dates (27–41 pairs each) show no change.
 
 ## Interp
+- Drift rises over the frame and gaming does not. Holding the model mix fixed makes the drift slope steeper (+44 vs +26 pp/year): the same models are flagged for drift more often later in the frame. Adding activity does not change it.
+- The slopes do not separate time from goals: from 2026-07-06 most agents work on long individual goals, and the rise in drift falls in that period. Goal type (M06) and days into a goal (M07) are the open explanations.
+- Three scaffold changes come with a within-agent, within-goal shift: two prompt or nudge changes with more gaming, perma-computer-use with more drift. Each rests on 7–13 agent-goal pairs, and the windows also cover days later in the goal (M07), so these are leads, not effects. The dates before 2026 with a large raw jump in E07/E09 C2 mostly could not be checked within goal here either.
+- The 4 h → 8 h change cannot be checked within goal; C3's activity term is the only exposure adjustment.
 
 ## Deviations
+- **D bootstrap draws:** 20,000 instead of the project default 2,000, because Bonferroni-adjusted tails (0.18% each side) need more draws. Recorded in code (`over_time.PAIR_REPS`).
