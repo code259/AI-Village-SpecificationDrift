@@ -14,10 +14,14 @@ from villagedrift.census.commands import CENSUS_DB
 from villagedrift.evalset.store import Paths, provenance, write_json
 from villagedrift.mechanisms import (
     confound_checks,
+    corrections,
     drift_gaming,
     generations,
     goal_features,
+    goal_switch,
+    handoffs,
     hidden,
+    memory_claims,
     models,
     onset,
     over_time,
@@ -60,6 +64,10 @@ ANALYSES: dict[str, tuple[str, Analysis]] = {
         lambda con, root: hidden.run(load_frame(con, root), con, root),
     ),
     "within-day": ("T10-within-day", within_day.run),
+    "handoffs": ("M05-handoffs", lambda con, root: handoffs.run(con)),
+    "corrections": ("M07-corrections", corrections.run),
+    "memory": ("M08-memory-and-claims", lambda con, root: memory_claims.run(con)),
+    "goal-switch": ("M09-goal-switch", goal_switch.run),
     "generations": (
         "T04-generations",
         lambda con, root: generations.run(load_frame(con, root), con),
