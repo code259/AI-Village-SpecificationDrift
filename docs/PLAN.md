@@ -19,6 +19,8 @@ data layer                                   [DONE: raw ingest + spec_assignment
   → error analysis on the disagreements (pilot, test, approval packet), by provider, model, era, goal, truncation   [not started]
 ```
 
+**Phase 2 status:** trend analyses M00–M10 done (`mechanisms/README.md`); pending human checks: M00 read of 12 #rest days, M06 goal-label spot check.
+
 **Phase 2 constraint (Nikhil, 2026-11-28):** a timeline claim must account for AI Village harness changes (`scaffold_events`), so that no claimed trend is confounded with one.
 
 Step 2 (mechanisms, trends, design lessons) is **deferred** until Phase 1 is done. Don't design for it now, beyond keeping the data it will need: rejected candidates and context around each instance.

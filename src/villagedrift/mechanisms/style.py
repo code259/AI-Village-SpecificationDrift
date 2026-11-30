@@ -101,6 +101,7 @@ def panels(
     size: tuple[float, float] = FIGSIZE,
     left: float = 0.12,
     layout: Layout = Layout(),
+    bottom_in: float = BOTTOM_IN,
     **kw,
 ) -> tuple[Figure, list[plt.Axes]]:
     """A grid of axes with room above for the title, caption, key and panel titles."""
@@ -108,7 +109,7 @@ def panels(
     fig, axes = plt.subplots(nrows, ncols, figsize=size, squeeze=False, **kw)
     h = size[1]
     top_in = TOP_IN + layout.caption_gap_in - CAPTION_IN
-    fig.subplots_adjust(left=left, right=0.95, top=1 - top_in / h, bottom=BOTTOM_IN / h)
+    fig.subplots_adjust(left=left, right=0.95, top=1 - top_in / h, bottom=bottom_in / h)
     fig.vd_layout = layout
     return fig, list(axes.flat)
 
