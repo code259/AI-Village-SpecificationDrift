@@ -1,6 +1,6 @@
 # M00: Shared coder pass over the census findings (attributes for mechanisms 1, 2, 4, 6)
 
-Status: **Setup, codebook and Confounds frozen 2026-11-30**, before any finding was coded or sampled   ·   Data rev: 57595f73   ·   Census DB code `46037f54`   ·   Plan: `mechanisms/MECHANISMS.md`
+Status: **coding done; human validation pending.** Setup, codebook and Confounds frozen in commit `72209b19`, before any finding was coded or sampled   ·   Data rev: 57595f73   ·   Census DB code `46037f54`   ·   Plan: `mechanisms/MECHANISMS.md`
 
 ## Question
 - Can an LLM coder reliably tag each census finding with four attributes (invented metric, contraction vs expansion, about another agent, credit for others' work), so that mechanisms 1, 2, 4 and 6 can be measured from one validated pass?
@@ -22,6 +22,20 @@ Status: **Setup, codebook and Confounds frozen 2026-11-30**, before any finding 
 <!-- Everything above is frozen before running. -->
 
 ## Results
+### Coder reliability (all 2,865 findings; codes in `final_codes.json`, by finding id)
+| attribute | κ pass 1 vs pass 2 (positive vs rest) | exact agreement | positive rate, pass 1 / pass 2 | final positive rate [strict, lenient] | final `unclear` |
+|---|---|---|---|---|---|
+| invented_metric | 0.80 | 0.90 | 0.643 / 0.644 | 0.664 [0.596, 0.690] | 29 |
+| direction = contraction (drift) | 0.91 | 0.97 | 0.235 / 0.239 | 0.244 [0.221, 0.253] | 2 |
+| names_other | 0.87 | 0.94 | 0.268 / 0.276 | 0.264 [0.246, 0.297] | 40 |
+| credit_others (gaming) | 0.86 | 0.94 | 0.274 / 0.275 | 0.275 [0.248, 0.301] | 2 |
+
+- Strict = both passes positive; lenient = either pass positive. Every way of settling the disagreements falls inside these bounds.
+- 516 findings had at least one disagreement and got a third read (4 workers).
+- **Worker effects:** coded rates differ between batches more than chance for `invented_metric` in both passes (permutation p = 0.0005 each; batch range 0.52–0.79) and for `names_other` in pass 1 (p = 0.009; pass 2 p = 0.07); the third reads also differ by worker (`invented_metric` p = 0.003). The final codes use two independent workers per finding, and the bounds show how far the remaining worker effect can move a rate.
+
+### Validation against Nikhil
+Pending (`human_codes.json`).
 
 ## Interp
 

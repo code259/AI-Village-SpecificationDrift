@@ -350,3 +350,21 @@ def score(pred: dict[int, dict], human: dict[int, dict], seed: int = 23, reps: i
             else None,
         }
     return out
+
+
+def assemble(root: Path) -> dict:
+    """All three passes, final codes and strict / lenient bounds, by finding id (no text)."""
+    findings = load_findings(root)
+    p1, p2 = read_codes(root, findings, 1), read_codes(root, findings, 2)
+    dis = disagreements(p1, p2)
+    p3 = read_codes(root, findings, 3, only=dis)
+    final = final_codes(p1, p2, p3)
+    rows = {}
+    for i in sorted(final):
+        rows[str(i)] = {
+            "final": final[i],
+            "strict": {a: p1[i][a] == POSITIVE[a] and p2[i][a] == POSITIVE[a] for a in ATTRIBUTES},
+            "lenient": {a: p1[i][a] == POSITIVE[a] or p2[i][a] == POSITIVE[a] for a in ATTRIBUTES},
+            "passes": [p1[i], p2[i]] + ([p3[i]] if i in p3 else []),
+        }
+    return {"n_findings": len(rows), "n_third_reads": len(dis), "codes": rows}
