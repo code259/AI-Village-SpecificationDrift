@@ -44,7 +44,7 @@ Status: **done 2026-11-30**. Setup and Confounds frozen in commit `8182509b`, be
 
   ![Lineages](fig-lineages.png)
 
-  - GPT 4.1 → 5.5: drift falls at each release (+52 → −42 pp); gaming stays below 0.
+  - GPT 4.1 → 5.5: drift falls from +52 to −42 pp (5 +12, 5.1 −2, 5.2 −13, 5.4 −10); gaming stays below 0.
   - Claude Opus 4 → 4.8: drift near 0 until 4.7 (+24), then 4.8 at −27; gaming above 0 through 4.7, then −15 at 4.8. Opus 5 and 5.5 (no shared goal) have the highest Opus gaming (+27, +42).
   - Claude Sonnet 4.5 → 5.5: drift falls after 4.6 (+13 → −26 → −54 pp, the last two without a shared goal).
 - **Recovery from drift** (next active day in the same goal run has no drift):

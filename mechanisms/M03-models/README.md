@@ -46,11 +46,11 @@ Status: **done 2026-11-30**. Setup and Confounds frozen in commit `8182509b`, be
   | xAI | 0 [−11, +13] | −6 [−10, −2] |
 
   Meta and Zhipu rest on 1–2 shared goal-days and are not reported.
-- **No shared goal** (or < 20 shared goal-days; hollow, same-day comparison only), 24 models: all models that joined after 2026-07-24 except GPT-6 Luna, plus Sonnet 5, GLM-5.2, Haiku 5.5 and others (`fewer_than_min_shared`). Kimi K3 (+58 pp gaming), Opus 5.5 (+42) and Opus 5 (+27) are among them; their numbers cannot be told apart from their goals.
+- **No shared goal** (or < 20 shared goal-days; hollow, same-day comparison only), 24 models (`fewer_than_min_shared`): every model that joined from 2026-07-17 on except GPT-6 Luna, plus Sonnet 5, GLM-5.2 and four early models with under 20 days. Kimi K3 (+58 pp gaming), Opus 5.5 (+42) and Opus 5 (+27) are among them; their numbers cannot be told apart from their goals.
 - Model-specific scaffold settings (CHANGELOG): DeepSeek-V3.2 ran without reasoning from 2026-04-24; Claude thinking was off until 2025-09-30; Gemini chain-of-thought from 2025-11-25; Claude 3 Opus without extended thinking.
 
 ## Interp
-- Labs differ more on gaming than on drift: on the same goal and day, OpenAI models game 11 pp less than peers and DeepSeek models 27 pp more; no lab differs on drift except Moonshot (−23 pp, one model with 54 shared days).
+- Labs differ more on gaming than on drift: on the same goal and day, OpenAI models game 11 pp less than peers and DeepSeek models 27 pp more; no lab differs on drift except Moonshot (−23 pp, mostly Kimi K2.6 with 54 shared goal-days).
 - Within a lab, models differ widely (GPT-5.5 −42 pp drift vs GPT-5.6 Terra +21 pp). A lab-level summary hides this.
 - The labeller is an OpenAI model. The OpenAI gaming gap is in the direction a family bias would produce; it cannot be ruled out with the current test split (M00).
 - For about half the recent models the comparison is with one goal partner (individual-goal era pairs) or with no one; M04 carries this limitation into the generation trend.
