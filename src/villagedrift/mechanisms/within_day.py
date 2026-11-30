@@ -1,6 +1,6 @@
-"""M10: where onset falls: the flagged day, an earlier day of the goal run, or before the run; and,
+"""T10: where onset falls: the flagged day, an earlier day of the goal run, or before the run; and,
 for onsets on the flagged day, the onset session's position in the day. See
-`mechanisms/M10-within-day/README.md`.
+`mechanisms/T10-within-day/README.md`.
 """
 
 from __future__ import annotations

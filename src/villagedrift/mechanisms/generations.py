@@ -1,8 +1,8 @@
-"""M04: drift, gaming and recovery from drift against model release date.
+"""T04: drift, gaming and recovery from drift against model release date.
 
-Per-model points are the M03 peer differences; slopes are fitted on agent-days with day (or goal x
+Per-model points are the T03 peer differences; slopes are fitted on agent-days with day (or goal x
 day) fixed effects. Recovery comes from day-to-day transitions inside goal runs. See
-`mechanisms/M04-generations/README.md`.
+`mechanisms/T04-generations/README.md`.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# M07: When does drift start within a goal run?
+# T07: When does drift start within a goal run?
 
 Status: **done 2026-11-30**. Setup and Confounds frozen in commit `5e952ef4`, before any number below was computed; numbers from code `95d1d9fb` (`results.json`)   ·   Data rev: 57595f73   ·   Run: `uv run villagedrift mechanisms onset`
 
@@ -48,7 +48,7 @@ Status: **done 2026-11-30**. Setup and Confounds frozen in commit `5e952ef4`, be
 - Gaming is more front-loaded than drift: on weekly goals its hazard drops by two thirds after day 1, drift's by a third.
 - The labeller often dates onset before the first flagged day (54% of runs), which moves onset even earlier.
 - The front-loading is not the kickoff-timing bug (week-1 rates are the same before and after the fix) and appears for runs that started later, so it is not tied to 2026-07-06.
-- M02's rise in drift through the individual-goal era is therefore not decay within runs: the runs flag early and stay flagged (M04: recovery 0.20).
+- T02's rise in drift through the individual-goal era is therefore not decay within runs: the runs flag early and stay flagged (T04: recovery 0.20).
 
 ## Deviations
 - **Adjusted hazard for individual runs not shown.** Run week and calendar week move together (most runs start 2026-07-06), and the adjusted estimates are unstable (−0.17 to 0.48 per day); they stay in `results.json`, and the figure shows the raw hazard only for individual runs. The later-joiner check is the frozen alternative.

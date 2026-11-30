@@ -1,4 +1,4 @@
-# M05: How much of drift and gaming is the goal, the model, or the date?
+# T05: How much of drift and gaming is the goal, the model, or the date?
 
 Status: **done 2026-11-30**. Setup and Confounds frozen in commit `5e952ef4`, before any number below was computed; numbers from code `95d1d9fb` (`results.json`)   ·   Data rev: 57595f73   ·   Run: `uv run villagedrift mechanisms variance`
 
@@ -8,7 +8,7 @@ Status: **done 2026-11-30**. Setup and Confounds frozen in commit `5e952ef4`, be
 ## Setup
 - **Data:** `agent_days` without the non-standard harnesses (n = 5,945); drift and gaming separately.
 - **A. Variance shares.** Linear probability models with every subset of three fixed-effect factors (goal key, model, calendar week), fitted by alternating projections. R² of each subset minus its chance R² (mean over 100 permutations of the factors' labels across rows). Shapley shares of the excess R² over the three factors; the rest is unexplained (day-level noise and labeller error). CIs: goal-cluster bootstrap, 200 reps (each needs 8 fits and 800 permutation fits are not repeated: the chance R² is taken from the full data).
-- **B. Agent consistency.** For each agent, its days' difference from same-goal, same-day peers (M03), averaged separately over its odd- and even-numbered goal runs (in run order). Pearson correlation across agents with at least 10 shared days on each side, with the Spearman-Brown corrected reliability; bootstrap over agents.
+- **B. Agent consistency.** For each agent, its days' difference from same-goal, same-day peers (T03), averaged separately over its odd- and even-numbered goal runs (in run order). Pearson correlation across agents with at least 10 shared days on each side, with the Spearman-Brown corrected reliability; bootstrap over agents.
 - **Figures:** (1) stacked bars of the Shapley shares for drift and gaming; (2) agents' odd-run vs even-run differences.
 
 ## Confounds and mitigations

@@ -1,6 +1,6 @@
-"""M02: drift and gaming over time: monthly rates, roster-adjusted rates, trend slopes, and
+"""T02: drift and gaming over time: monthly rates, roster-adjusted rates, trend slopes, and
 within-agent, within-goal differences around scaffold changes. See
-`mechanisms/M02-over-time/README.md`.
+`mechanisms/T02-over-time/README.md`.
 """
 
 from __future__ import annotations

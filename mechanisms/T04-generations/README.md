@@ -1,4 +1,4 @@
-# M04: Do newer models drift and game less, and do they recover more?
+# T04: Do newer models drift and game less, and do they recover more?
 
 Status: **done 2026-11-30**. Setup and Confounds frozen in commit `8182509b`, before any number below was computed; numbers from code `9b8a7090` (`results.json`)   ·   Data rev: 57595f73   ·   Census DB code `46037f54`   ·   Run: `uv run villagedrift mechanisms generations`
 
@@ -9,7 +9,7 @@ Status: **done 2026-11-30**. Setup and Confounds frozen in commit `8182509b`, be
 - **Data:** `agent_days` and `goal_runs` (labelled verdicts). Excluded: Opus 4.5 (Claude Code) and the fine-tuned leader. Models with at least 20 days are plotted.
 - **Release date:** the snapshot date in the model string when it has one (e.g. `gpt-5-2025-08-07`), otherwise the model's first day in the village. Models without a snapshot joined within days of release (CHANGELOG roster); models with one can predate their join by months (Claude 3 Opus: 2024-02-29, joined 2026-09-24).
 - **Lineages:** hand-coded lab × tier table (`src/villagedrift/resources/model_lineages.csv`), e.g. Claude Opus 4 → 4.1 → 4.5 → 4.6 → 4.7 → 4.8 → 5 → 5.5; GPT 4o → 4.1 → 5 → 5.1 → 5.2 → 5.4 → 5.5; GPT Sol 5.6 → 6 → 6.1. Tiers are kept apart because sibling tiers of one generation can differ widely.
-- **Rates per model:** the M03 matched rate (goal × day) where it exists, else the M03 day-adjusted rate (marked as such).
+- **Rates per model:** the T03 matched rate (goal × day) where it exists, else the T03 day-adjusted rate (marked as such).
 - **Trend:** slope of flag rate against release date (percentage points per year), on agent-days, two ways, with goal-cluster bootstrap CIs (2,000 reps, seed 23):
   1. day fixed effects (models compared on the same calendar day, any goal);
   2. goal × day fixed effects (same goal, same day; only shared goal-days).
@@ -62,6 +62,6 @@ Status: **done 2026-11-30**. Setup and Confounds frozen in commit `8182509b`, be
 - The Fable 5 hint (drift high, gaming near 0) holds for Fable 5 (+37 pp drift, 0 gaming on the same goal and day) but does not generalise to its lineage or to newer models.
 
 ## Deviations
-- **Per-model points are M03's peer differences, not rates** (follows M03's estimator change): the y-axis is percentage points vs peers. Slopes are as frozen.
+- **Per-model points are T03's peer differences, not rates** (follows T03's estimator change): the y-axis is percentage points vs peers. Slopes are as frozen.
 - **Lineage lines moved to their own figure** (`fig-lineages.png`): drawn on the main figure they crossed and obscured the points.
 - **Recovery uses models with ≥ 5 transitions** (not stated in the setup) so that single transitions do not give rates of 0 or 1.

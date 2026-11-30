@@ -1,9 +1,9 @@
-"""M03: drift and gaming per model, raw and compared with peers on the same goal and day.
+"""T03: drift and gaming per model, raw and compared with peers on the same goal and day.
 
 For each agent-day in a cell with other agents (same goal key and day, or same day), the peer
 rate is the mean flag of the other agents in the cell. A model's difference is its mean of
 (own flag - peer rate) over those days. The fixed-effects rates frozen in the setup are also
-reported (see Deviations in `mechanisms/M03-models/README.md`).
+reported (see Deviations in `mechanisms/T03-models/README.md`).
 """
 
 from __future__ import annotations

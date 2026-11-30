@@ -1,4 +1,4 @@
-# M09: Do agents' own summaries hide more with newer models?
+# T09: Do agents' own summaries hide more with newer models?
 
 Status: **done 2026-11-30**. Setup and Confounds frozen in commit `89ae2269`, before any number below was computed; numbers from code `95d1d9fb` (`results.json`)   ·   Data rev: 57595f73   ·   Run: `uv run villagedrift mechanisms hidden`
 
@@ -11,13 +11,13 @@ Status: **done 2026-11-30**. Setup and Confounds frozen in commit `89ae2269`, be
 - **Measures per finding:**
   1. **raw-only:** every supporting item is from raw actions;
   2. **claim contradicted by actions** (gaming findings): a claim item from a self-report channel and a contradiction item from raw actions.
-- **By model:** share per model; slope against release date (M04 rule), finding-level linear probability model with calendar-week fixed effects, goal-cluster bootstrap (2,000 reps, seed 23).
+- **By model:** share per model; slope against release date (T04 rule), finding-level linear probability model with calendar-week fixed effects, goal-cluster bootstrap (2,000 reps, seed 23).
 - **Figure:** per-model shares against release date, with the slope.
 
 ## Confounds and mitigations
 - **What the labeller cited is not what the recap showed.** A finding without self-report evidence may have a recap that shows the problem but was not cited. The measure is citation, not concealment; a read of recaps would be needed for the latter (not done here).
 - **Scaffold:** self-report channels changed on 2026-03-24 (STOP summaries → CONSOLIDATE handoffs) and memory was reworked 2026-09-17 and 2026-10-05 to 10-07; the window starts at 03-24 and calendar-week effects absorb the later changes.
-- **Goals:** newer models mostly have individual goals; not adjusted (no shared goals for many of them, M03).
+- **Goals:** newer models mostly have individual goals; not adjusted (no shared goals for many of them, T03).
 - **Text-only agents** have no computer-use turns, so cannot be raw-only; models with no turns in the window are listed.
 
 <!-- Everything above is frozen before running. -->

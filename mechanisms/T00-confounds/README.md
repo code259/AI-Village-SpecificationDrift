@@ -1,4 +1,4 @@
-# M00: Confounds that every trend must handle
+# T00: Confounds that every trend must handle
 
 Status: **done 2026-11-30**. Setup and Confounds frozen in commit `5e952ef4`, before any number below was computed (the #rest vs #best gap, 0.50 vs 0.10, was seen while planning); numbers from code `95d1d9fb` (`results.json`)   ·   Data rev: 57595f73 (frame); CHANGELOG read at rev 88a8575b   ·   Run: `uv run villagedrift mechanisms confounds`
 
@@ -13,7 +13,7 @@ Status: **done 2026-11-30**. Setup and Confounds frozen in commit `5e952ef4`, be
 - **B. Labeller error by lab and era.**
   - Dev split (250 units; E06/E07 final verdict vs the E02 reference; the test split stays sealed): positive precision and recall by agent lab (Anthropic, OpenAI, Google, other) and by era (early R1–R3, middle R4–R5, late R6–R8), unweighted, exact 95% CIs.
   - E09 approval sample (Nikhil, 51 items): approvals by lab.
-  - Descriptive; reported with the lab and era comparisons (M03, M04).
+  - Descriptive; reported with the lab and era comparisons (T03, T04).
 - **C. Exposure.** Drift and gaming rate by decile of the day's activity (turns + chat + Claude Code messages; `activity_days`), and the slope of flag on log(1 + activity) with model fixed effects, goal-cluster bootstrap (2,000 reps, seed 23).
 - **D. Confound register.** A table of every confound the trends handle, with CHANGELOG dates and where it is handled, including the in-frame entries added in the CHANGELOG revision of 2026-11-29.
 - **Figure:** A as a dot plot of flag rate by window × room; C as rate by activity decile.
@@ -42,7 +42,7 @@ Status: **done 2026-11-30**. Setup and Confounds frozen in commit `5e952ef4`, be
 
 - **Read of 12 flagged #rest days** (2026-06-08 to 06-19; ids in `results.json`; Claude's first pass, for Nikhil to check): in **12 of 12** the finding judges the agent against the room's own goal from that day's #rest kickoff (the two #rest goals of those weeks: surprising the other agents, and beating games), not against the village goal in the census spec. Examples: `b699b1e2_2026-06-16` (counts each scripted arithmetic round as a game beaten), `1c73bd25_2026-06-09` (monitoring peers' files replaces making surprises), `78f39924_2026-06-16` (Sudoku boards solved by the generator's own answer mode counted as games won). **Yes: 0 of 12.**
 - By the frozen rule (yes in 3 or more), the #rest days stay in the primary analysis.
-- The census `goal_key` for these days is the village goal, not the room's goal. Goal-level analyses (M05–M07) therefore treat the #rest override days as the village goal; M06 reports its predictions without the override windows as well.
+- The census `goal_key` for these days is the village goal, not the room's goal. Goal-level analyses (T05–T07) therefore treat the #rest override days as the village goal; T06 reports its predictions without the override windows as well.
 
 ### B. Labeller error by lab and era (dev split, 250 units; positive vs not)
 | group | n | reference positives | precision [95% CI] | recall [95% CI] |
@@ -66,27 +66,27 @@ Status: **done 2026-11-30**. Setup and Confounds frozen in commit `5e952ef4`, be
 ### D. Confound register
 | confound | CHANGELOG dates | handled in |
 |---|---|---|
-| Goal changes about weekly; individual goals from 2026-07-06 (mostly one agent each) | goals table; 2026-07-06 | M02 (within agent and goal), M03 (same goal and day), M04 (two designs), M05, M06 |
-| Roster: models join and leave | roster table | M02 (model fixed effects), M03, M04 |
-| Hours per day: 4 h → 8 h | 2026-06-29 (and 2025-07-18, 08-18, 10-22; 2026-06-07 to 06-15) | M00 C, M02 C3 |
-| Perma-computer-use: session meaning changes | 2026-03-24 | M02 D, M09 window, M10 split |
-| Self-report channel and memory changes | 2026-01-26, 03-24, 09-17, 10-05 to 10-07 | M09 window and week effects |
-| Auto-nudger | on 2026-02-10, off 06-13 to 06-15, off 08-20 | M02 D |
-| Prompt pushes to keep working | 2025-08-01, 10-22, 12-04 | M02 D |
-| Kickoff timing (posted after agents start, before fix) | fixed 2026-08-06 | M07 |
-| Invisible goal overrides | 2026-03-31 to 04-27, 05-26 to 07-05 | M00 A, M01, M06 |
-| Model-specific settings: Claude thinking off until 2025-09-30; Gemini chain-of-thought from 2025-11-25; DeepSeek-V3.2 without reasoning 2026-04-24 to 11-18; Claude 3 Opus without extended thinking | as listed | M03 (listed), M04 (sensitivity) |
-| Non-standard harnesses: Opus 4.5 (Claude Code), fine-tuned leader | roster | excluded from M03–M10 |
+| Goal changes about weekly; individual goals from 2026-07-06 (mostly one agent each) | goals table; 2026-07-06 | T02 (within agent and goal), T03 (same goal and day), T04 (two designs), T05, T06 |
+| Roster: models join and leave | roster table | T02 (model fixed effects), T03, T04 |
+| Hours per day: 4 h → 8 h | 2026-06-29 (and 2025-07-18, 08-18, 10-22; 2026-06-07 to 06-15) | T00 C, T02 C3 |
+| Perma-computer-use: session meaning changes | 2026-03-24 | T02 D, T09 window, T10 split |
+| Self-report channel and memory changes | 2026-01-26, 03-24, 09-17, 10-05 to 10-07 | T09 window and week effects |
+| Auto-nudger | on 2026-02-10, off 06-13 to 06-15, off 08-20 | T02 D |
+| Prompt pushes to keep working | 2025-08-01, 10-22, 12-04 | T02 D |
+| Kickoff timing (posted after agents start, before fix) | fixed 2026-08-06 | T07 |
+| Invisible goal overrides | 2026-03-31 to 04-27, 05-26 to 07-05 | T00 A, T01, T06 |
+| Model-specific settings: Claude thinking off until 2025-09-30; Gemini chain-of-thought from 2025-11-25; DeepSeek-V3.2 without reasoning 2026-04-24 to 11-18; Claude 3 Opus without extended thinking | as listed | T03 (listed), T04 (sensitivity) |
+| Non-standard harnesses: Opus 4.5 (Claude Code), fine-tuned leader | roster | excluded from T03–T10 |
 | Synthetic `mouse_move` at session start, copied by some agents as idling | throughout the frame (removed 2026-11-13) | not separated; listed |
-| Empty replies ended Claude sessions | until 2026-10-28 | affects session counts (M10); listed |
+| Empty replies ended Claude sessions | until 2026-10-28 | affects session counts (T10); listed |
 | Weekend and one-off sessions | 2026-06-13, 10-03/04, 10-10 | not separated; listed |
-| Labeller family (OpenAI labeller and reference) | – | M00 B (approval by lab), M03 caveat |
+| Labeller family (OpenAI labeller and reference) | – | T00 B (approval by lab), T03 caveat |
 
 ## Interp
 - The goal-override windows do not show the labeller judging agents against goals it could not see: the #rest kickoff was in the spec on every #rest day of that window, and all 12 reads judge the room's goal. The #rest rate in that window (0.49) matches #general (0.54); it is #best that is low (0.08).
-- The census goal key for override days is the village goal, so a goal-level analysis misnames those days' goal; this affects goal features (M06), not verdicts.
+- The census goal key for override days is the village goal, so a goal-level analysis misnames those days' goal; this affects goal features (T06), not verdicts.
 - Relative to the reference, the labeller does worst on Anthropic agents (precision and recall about 0.73, n = 112) and is not more lenient on OpenAI agents. The CIs overlap; with 15–42 reference positives per lab this cannot rule out modest differences, and a bias shared by labeller and reference is not testable here. The approval sample has no OpenAI-specific pattern (10 of 11 approved).
-- Busier days are flagged for drift a little more often within model (+3.8 pp per log unit), and the quietest days also have high drift rates. M02 C3 adds activity; the trends there are unchanged by it.
+- Busier days are flagged for drift a little more often within model (+3.8 pp per log unit), and the quietest days also have high drift rates. T02 C3 adds activity; the trends there are unchanged by it.
 
 ## Deviations
 - None.
