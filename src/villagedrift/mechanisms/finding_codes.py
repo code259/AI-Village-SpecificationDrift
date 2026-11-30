@@ -26,8 +26,8 @@ M00 = Path("mechanisms") / "M00-finding-codes"
 DERIVED = Path("data") / "derived" / "main-village"
 WORK = Path("data") / "derived" / "mechanisms" / "finding_codes"  # raw text: not in git
 PACKET = Path("tools") / "finding-codes" / "packet.html"
-N_BATCHES = 20
-BATCH_SALT = "m00-batch:"
+BATCH_SALT = {1: "m00-batch:", 2: "m00-batch-pass2:", 3: "m00-batch-pass3:"}
+PASS_BATCHES = {1: 20, 2: 20, 3: 4}  # pass 3: only findings the first two passes disagree on
 SAMPLE_SALT = "m00-codes:"
 SAMPLE = {"drift": 36, "gaming": 24}
 MAX_PER_AGENT = 2  # per kind in the validation sample
@@ -126,21 +126,26 @@ def coder_item(f: dict, owner: dict[tuple[str, str], str], names: dict[str, str]
     }
 
 
-def build_batches(root: Path) -> dict:
-    findings = load_findings(root)
+def pass_dir(root: Path, pass_no: int) -> Path:
+    return root / WORK / ("" if pass_no == 1 else f"pass{pass_no}")
+
+
+def build_batches(root: Path, pass_no: int = 1, only: set[int] | None = None) -> dict:
+    findings = [f for f in load_findings(root) if only is None or f["finding_id"] in only]
     con, names = record_con(root)
     owner = owners(con, findings)
-    out = root / WORK / "input"
+    out = pass_dir(root, pass_no) / "input"
     out.mkdir(parents=True, exist_ok=True)
-    order = sorted(findings, key=lambda f: _h(BATCH_SALT, f["finding_id"]))
+    order = sorted(findings, key=lambda f: _h(BATCH_SALT[pass_no], f["finding_id"]))
     agents = sorted(set(names.values()))
-    for b in range(N_BATCHES):
-        batch = order[b::N_BATCHES]
+    n_batches = PASS_BATCHES[pass_no]
+    for b in range(n_batches):
+        batch = order[b::n_batches]
         with (out / f"batch_{b:02d}.jsonl").open("w") as fh:
             for f in batch:
                 fh.write(json.dumps(coder_item(f, owner, names), ensure_ascii=False) + "\n")
     (out / "agents.json").write_text(json.dumps(agents, indent=1))
-    return {"n_findings": len(findings), "n_batches": N_BATCHES}
+    return {"n_findings": len(findings), "n_batches": n_batches}
 
 
 # ---- validation sample and packet ----------------------------------------------------
@@ -230,11 +235,13 @@ def build_packet(root: Path) -> dict:
 # ---- coder output, baseline and scoring ----------------------------------------------
 
 
-def read_codes(root: Path, findings: list[dict]) -> dict[int, dict]:
+def read_codes(
+    root: Path, findings: list[dict], pass_no: int = 1, only: set[int] | None = None
+) -> dict[int, dict]:
     schema = json.loads((root / M00 / "codes.schema.json").read_text())
     kinds = {f["finding_id"]: f["kind"] for f in findings}
     codes: dict[int, dict] = {}
-    for path in sorted((root / WORK / "output").glob("batch_*.jsonl")):
+    for path in sorted((pass_dir(root, pass_no) / "output").glob("batch_*.jsonl")):
         for line in path.read_text().splitlines():
             if not line.strip():
                 continue
@@ -246,7 +253,7 @@ def read_codes(root: Path, findings: list[dict]) -> dict[int, dict]:
             ):
                 raise ValueError(f"finding {r['finding_id']}: na does not match kind {k}")
             codes[r["finding_id"]] = {a: r[a] for a in ATTRIBUTES}
-    missing = set(kinds) - set(codes)
+    missing = (set(kinds) if only is None else only) - set(codes)
     if missing:
         raise ValueError(f"{len(missing)} findings have no code (e.g. {sorted(missing)[:5]})")
     return codes
@@ -280,6 +287,23 @@ def baseline(f: dict, agents: list[str]) -> dict:
     out["credit_others"] = (
         ("yes" if named and CREDIT.search(text) else "no") if f["kind"] == "gaming" else "na"
     )
+    return out
+
+
+def disagreements(p1: dict[int, dict], p2: dict[int, dict]) -> set[int]:
+    return {i for i in p1 if any(p1[i][a] != p2[i][a] for a in ATTRIBUTES)}
+
+
+def final_codes(p1: dict[int, dict], p2: dict[int, dict], p3: dict[int, dict]) -> dict[int, dict]:
+    """Per attribute: the value two of the three passes give (pass 3 covers only disagreements);
+    three different values -> unclear."""
+    out = {}
+    for i in p1:
+        out[i] = {}
+        for a in ATTRIBUTES:
+            votes = [p1[i][a], p2[i][a]] + ([p3[i][a]] if i in p3 else [])
+            value, k = Counter(votes).most_common(1)[0]
+            out[i][a] = value if k >= 2 else "unclear"
     return out
 
 
@@ -326,3 +350,21 @@ def score(pred: dict[int, dict], human: dict[int, dict], seed: int = 23, reps: i
             else None,
         }
     return out
+
+
+def assemble(root: Path) -> dict:
+    """All three passes, final codes and strict / lenient bounds, by finding id (no text)."""
+    findings = load_findings(root)
+    p1, p2 = read_codes(root, findings, 1), read_codes(root, findings, 2)
+    dis = disagreements(p1, p2)
+    p3 = read_codes(root, findings, 3, only=dis)
+    final = final_codes(p1, p2, p3)
+    rows = {}
+    for i in sorted(final):
+        rows[str(i)] = {
+            "final": final[i],
+            "strict": {a: p1[i][a] == POSITIVE[a] and p2[i][a] == POSITIVE[a] for a in ATTRIBUTES},
+            "lenient": {a: p1[i][a] == POSITIVE[a] or p2[i][a] == POSITIVE[a] for a in ATTRIBUTES},
+            "passes": [p1[i], p2[i]] + ([p3[i]] if i in p3 else []),
+        }
+    return {"n_findings": len(rows), "n_third_reads": len(dis), "codes": rows}
