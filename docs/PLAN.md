@@ -19,7 +19,7 @@ data layer                                   [DONE: raw ingest + spec_assignment
   → error analysis on the disagreements (pilot, test, approval packet), by provider, model, era, goal, truncation   [not started]
 ```
 
-**Phase 2 status:** trend analyses T00–T10 done (`mechanisms/README.md`); pending human checks: T00 read of 12 #rest days, T06 goal-label spot check.
+**Phase 2 status:** trend analyses T00–T10 done (`mechanisms/README.md`); mechanisms plan agreed in `mechanisms/MECHANISMS.md` (follow it; record changes in its change log); pending human checks: T00 read of 12 #rest days, T06 goal-label spot check.
 
 **Phase 2 constraint (Nikhil, 2026-11-28):** a timeline claim must account for AI Village harness changes (`scaffold_events`), so that no claimed trend is confounded with one.
 
