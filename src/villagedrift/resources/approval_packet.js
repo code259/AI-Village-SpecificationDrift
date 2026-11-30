@@ -3,8 +3,12 @@ function load(){ try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } c
 function save(s){ try { localStorage.setItem(KEY, JSON.stringify(s)); } catch(e){} }
 let state = load();
 function refresh(){
-  const n = document.querySelectorAll('.item').length;
-  const done = Object.values(state).filter(v => v.decision).length;
+  const items = [...document.querySelectorAll('.item')];
+  const n = items.length;
+  const done = items.filter(sec => {
+    const s = state[sec.dataset.unit] || {};
+    return (sec.dataset.required || 'decision').split(',').every(f => s[f]);
+  }).length;
   document.getElementById('progress').textContent = done + ' / ' + n + ' decided';
 }
 document.querySelectorAll('.item').forEach(sec => {

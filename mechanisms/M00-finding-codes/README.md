@@ -1,0 +1,28 @@
+# M00: Shared coder pass over the census findings (attributes for mechanisms 1, 2, 4, 6)
+
+Status: **Setup, codebook and Confounds frozen 2026-11-30**, before any finding was coded or sampled   ·   Data rev: 57595f73   ·   Census DB code `46037f54`   ·   Plan: `mechanisms/MECHANISMS.md`
+
+## Question
+- Can an LLM coder reliably tag each census finding with four attributes (invented metric, contraction vs expansion, about another agent, credit for others' work), so that mechanisms 1, 2, 4 and 6 can be measured from one validated pass?
+
+## Setup
+- **Data:** every census finding (`findings`, 2,888) except those of the non-standard harnesses; each with its assigned goal, description, working spec and evidence (role, table, speaker from the record's owner, quote).
+- **Codebook:** `codebook.md`, schema `codes.schema.json` (frozen). Attributes: `invented_metric` (all findings), `direction` (drift only), `names_other` (all), `credit_others` (gaming only).
+- **Coder:** Codex GPT-6.2 Sol, reasoning high, one pass. Findings split into 20 batches by sha256("m00-batch:" + finding_id) order; one worker per batch; each worker sees only its batch and the codebook. Output validated against the schema; every finding must be coded once, with `na` exactly where the codebook says.
+- **Human validation (Nikhil):** 60 findings (36 drift, 24 gaming), first in sha256("m00-codes:" + finding_id) order with at most 2 per agent per kind; coded blind to the coder in an HTML packet (`tools/finding-codes/packet.html`, outside git), saved as `human_codes.json`.
+- **Baseline:** keyword rules on the finding's own text (`finding_codes.baseline`: digits or count words in the working spec; another agent's name; waiting words; credit words with another agent's name).
+- **Metrics,** per attribute, positive value vs the rest (yes; contraction for `direction`): Cohen's κ (bootstrap 95% CI, 2,000 reps, seed 23), precision and recall (exact 95% CIs), raw agreement over all values; for coder and baseline.
+- **Decision rule:** an attribute feeds its mechanism if the coder's κ ≥ 0.6 and it beats the baseline's κ; 0.4 ≤ κ < 0.6: used with the error rates stated next to every number; κ < 0.4: not used (the mechanism is reported as not measurable this way).
+
+## Confounds and mitigations
+- **The coder reads the labeller's text,** not the raw trajectory: attributes describe the findings as written. A finding that omits who did the credited work cannot be coded `credit_others = yes`.
+- **Rare attributes:** with 24 gaming findings, `credit_others` may have very few human positives, which leaves recall unmeasured. If Nikhil's sample has fewer than 5 positives for an attribute, its precision is checked on a second sample of coder positives (drawn by the same hash rule), recorded as a deviation when used.
+- **Same family as the labeller:** the coder is an OpenAI model, as is the census labeller; Nikhil's labels are the independent check.
+
+<!-- Everything above is frozen before running. -->
+
+## Results
+
+## Interp
+
+## Deviations
