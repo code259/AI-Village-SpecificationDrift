@@ -1,5 +1,7 @@
 # Phase 2: trends and mechanisms
 
+**Mechanisms plan:** [`MECHANISMS.md`](MECHANISMS.md) is the agreed list of mechanisms, their tests and order; mechanism analyses go in `MNN-slug/` directories numbered as there. Trend analyses are `TNN-slug/` (below).
+
 One subdirectory per analysis (or group of closely related analyses), built from the census database (`data/derived/census/census.duckdb`; schema in `docs/derived_schema.md`). Run any of them with `uv run villagedrift mechanisms <name>`.
 
 | dir | question | status |
