@@ -1,5 +1,6 @@
 from datetime import date
 
+import numpy as np
 import pytest
 
 from villagedrift.mechanisms import corrections, finding_codes, goal_switch, handoffs, runs
@@ -89,3 +90,34 @@ def test_draw_sample_caps_per_agent():
     for kind in ("drift", "gaming"):
         per = [f["agent_id"] for f in s if f["kind"] == kind]
         assert max(per.count(a) for a in set(per)) <= finding_codes.MAX_PER_AGENT
+
+
+def test_pairs_counts_same_cell_positive_pairs():
+    from villagedrift.mechanisms.social import pairs
+
+    x = np.array([1.0, 1, 1, 0, 1])
+    cells = np.array([0, 0, 0, 1, 1])
+    assert pairs(x, cells) == 3  # three positives in cell 0, one in cell 1
+
+
+def test_permutation_keeps_counts_within_strata():
+    from villagedrift.mechanisms.social import permutation
+
+    x = np.array([1.0, 0, 1, 0])
+    cells = np.array([0, 0, 1, 1])
+    strata = np.array([0, 0, 1, 1])  # one positive per stratum and cell: never a pair
+    out = permutation(x, cells, strata, seed=1)
+    assert out["observed"] == 0 and out["null_mean"] == 0 and out["ratio"] is None
+
+
+def test_majority_and_decision():
+    from villagedrift.mechanisms.finding_codes import decision, majority
+
+    a = {1: {k: "yes" for k in ("invented_metric", "direction", "names_other", "credit_others")}}
+    b = {1: {**a[1], "names_other": "no"}}
+    c = {1: {**a[1], "names_other": "unclear"}}
+    assert majority(a, b, a)[1]["names_other"] == "yes"
+    assert majority(a, b, c)[1]["names_other"] == "unclear"
+    assert decision({"kappa": 0.7}, {"kappa": 0.2}) == "used"
+    assert decision({"kappa": 0.7}, {"kappa": 0.8}) == "used with error rates"
+    assert decision({"kappa": 0.3}, {"kappa": 0.1}) == "not used"
