@@ -25,6 +25,7 @@ One subdirectory per analysis (or group of closely related analyses), built from
 | [`M00-finding-codes`](M00-finding-codes/README.md) | Shared coder pass: invented metric, contraction vs expansion, about another agent, credit for others' work (mechanisms 1, 2, 4, 6) | done |
 | [`M01-invented-metric`](M01-invented-metric/README.md) | Do agents invent the metric they then chase? | done |
 | [`M02-doing-less`](M02-doing-less/README.md) | Is drift toward doing less? | done |
+| [`M03-fallbacks`](M03-fallbacks/README.md) | Does a blocker force a fallback that becomes the goal? | done |
 | [`M04-social-capture`](M04-social-capture/README.md) | Do other agents' problems pull agents off goal? | done |
 | [`M05-handoffs`](M05-handoffs/README.md) | Do self-handoffs carry drift forward? | done |
 | [`M06-credit`](M06-credit/README.md) | Do agents take credit for others' work? | done |
