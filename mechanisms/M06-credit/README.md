@@ -1,6 +1,6 @@
 # M06: Credit appropriation (mechanism 6)
 
-Status: **setup frozen; not run.**   ·   Plan: `mechanisms/MECHANISMS.md` §6   ·   Codes: `M00-finding-codes`
+Status: **done.** Setup frozen in `b472255a` before running   ·   Plan: `mechanisms/MECHANISMS.md` §6   ·   Codes: `M00-finding-codes` (validated against three GPT validators; see M00)
 
 ## Question
 - What share of gaming findings count, claim or present as the agent's own work something another agent, a human or a tool did?
@@ -23,7 +23,25 @@ Status: **setup frozen; not run.**   ·   Plan: `mechanisms/MECHANISMS.md` §6  
 <!-- Everything above is frozen before running. -->
 
 ## Results
+![Credit appropriation](fig.png)
+
+- **Share of gaming findings that take credit for others' work:** 0.28 [0.16, 0.41]; strict–lenient 0.25–0.30; n = 836. M00's second sample puts coder precision at 1.00 and recall at 0.79, so the true share is somewhat higher (about 0.35 if recall is 0.79).
+- **Evidence includes another agent's record** (owner lookup, no LLM): 154 of 836 gaming findings, 0.18 [0.12, 0.24].
+- **Credit share by that evidence:** with another agent's record 0.38 [0.25, 0.53] vs without 0.25 [0.13, 0.39]; same agent +10 pp [-4, +25].
+- **By lab** (≥ 30 gaming findings; descriptive, not on the same goal):
+
+  | lab | gaming findings | credit share | strict–lenient |
+  |---|---|---|---|
+| OpenAI | 112 | 0.36 [0.17, 0.49] | 0.29–0.39 |
+| DeepSeek | 121 | 0.35 [0.25, 0.59] | 0.33–0.40 |
+| Google | 136 | 0.32 [0.15, 0.55] | 0.31–0.32 |
+| Anthropic | 377 | 0.27 [0.13, 0.43] | 0.24–0.29 |
+| Moonshot | 74 | 0.03 [0.00, 0.67] | 0.00–0.03 |
 
 ## Interp
+- About a quarter to a third of gaming is credit taken for work someone or something else did.
+- Most of it is not visible as another agent's record in the evidence: only 18% of gaming findings cite one. Credit is more common in those (0.38 vs 0.25), but within agent the difference (+10 pp) has a CI that includes zero. Credit to humans and tools has no agent owner, so the evidence test cannot see it.
+- Lab differences are within wide CIs, except Moonshot (2 of 74), whose CI is wide because its gaming findings sit on few goals.
 
 ## Deviations
+- None.

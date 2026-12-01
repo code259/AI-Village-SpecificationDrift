@@ -1,6 +1,6 @@
 # M00: Shared coder pass over the census findings (attributes for mechanisms 1, 2, 4, 6)
 
-Status: **coding done; validation by three GPT validators (deviation below).** Setup, codebook and Confounds frozen in commit `72209b19`, before any finding was coded or sampled   ·   Data rev: 57595f73   ·   Census DB code `46037f54`   ·   Plan: `mechanisms/MECHANISMS.md`
+Status: **done.** Validation by three GPT validators instead of Nikhil (deviation below). Setup, codebook and Confounds frozen in commit `72209b19`, before any finding was coded or sampled   ·   Data rev: 57595f73   ·   Census DB code `46037f54`   ·   Plan: `mechanisms/MECHANISMS.md`
 
 ## Question
 - Can an LLM coder reliably tag each census finding with four attributes (invented metric, contraction vs expansion, about another agent, credit for others' work), so that mechanisms 1, 2, 4 and 6 can be measured from one validated pass?
@@ -34,10 +34,26 @@ Status: **coding done; validation by three GPT validators (deviation below).** S
 - 516 findings had at least one disagreement and got a third read (4 workers).
 - **Worker effects:** coded rates differ between batches more than chance for `invented_metric` in both passes (permutation p = 0.0005 each; batch range 0.52–0.79) and for `names_other` in pass 1 (p = 0.009; pass 2 p = 0.07); the third reads also differ by worker (`invented_metric` p = 0.003). The final codes use two independent workers per finding, and the bounds show how far the remaining worker effect can move a rate.
 
-### Validation against the reference codes
-Pending (three validators running).
+### Validation against the reference codes (three GPT validators, majority)
+![Coder vs validators](fig.png)
+
+| attribute | n | reference positives | κ final codes | precision / recall (final) | κ pass 1 | κ keyword baseline | validator–validator κ (A-B, A-C, B-C) | frozen rule |
+|---|---|---|---|---|---|---|---|---|
+| credit_others | 24 | 3 | 0.62 [-0.06, 1.00] | 0.67 / 0.67 | 0.62 [-0.06, 1.00] | 0.17 [-0.19, 0.65] | 0.83, 1.00, 0.83 | used |
+| direction = contraction | 36 | 11 | 1.00 [1.00, 1.00] | 1.00 / 1.00 | 0.93 [0.77, 1.00] | 0.12 [-0.15, 0.43] | 1.00, 1.00, 1.00 | used |
+| invented_metric | 60 | 36 | 0.79 [0.62, 0.93] | 0.88 / 0.97 | 0.71 [0.52, 0.89] | 0.49 [0.25, 0.70] | 0.89, 0.60, 0.70 | used |
+| names_other | 60 | 15 | 0.63 [0.35, 0.86] | 1.00 / 0.53 | 0.63 [0.35, 0.86] | 0.53 [0.24, 0.78] | 0.86, 0.69, 0.86 | used |
+
+- Reference `unclear`: 1 (`direction`). Exact CIs for precision and recall are in `results.json`.
+- `names_other`: the coder misses about half the reference positives (8 of 15 found; no false positives), so shares coded with it are lower bounds.
+- **Second sample for `credit_others`** (40 gaming findings, 20 coder-positive and 20 coder-negative; validator–validator κ 0.90, 0.95, 0.85): precision 1.00 [0.83, 1.00]; negative predictive value 0.90 [0.68, 0.99]; implied recall at the coded rate (0.275) 0.79 [0.60, 1.00].
 
 ## Interp
+- All four attributes pass the frozen rule (κ ≥ 0.6 and above the keyword baseline), so mechanisms 1, 2, 4 and 6 use them.
+- Contraction vs expansion is the most reliable (κ 1.00); invented metric next (0.79).
+- `names_other` passes on its point estimate (0.63) but its CI reaches 0.35 and recall is 0.53; M04 reports its shares as lower bounds.
+- `credit_others` rests on 3 positives in the first sample; the second sample gives precision 1.00 and implied recall 0.79, so its shares are close and slightly low.
+- The validators are the same model family as the coder; this measures agreement among strong GPT readers, not agreement with a human.
 
 ## Deviations
 - **Second independent coder pass (2026-11-30, after pass 1, before any pass-2 output and before Nikhil's labels).** Two problems with pass 1:

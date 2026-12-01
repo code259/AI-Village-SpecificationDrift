@@ -1,6 +1,6 @@
 # M02: Drift toward doing less (mechanism 2)
 
-Status: **setup frozen; not run.**   ·   Plan: `mechanisms/MECHANISMS.md` §2   ·   Codes: `M00-finding-codes`
+Status: **done.** Setup frozen in `b472255a` before running   ·   Plan: `mechanisms/MECHANISMS.md` §2   ·   Codes: `M00-finding-codes` (validated against three GPT validators; see M00)
 
 ## Question
 - What share of drift is contraction (waiting, holding, polling, stopping, declaring done early) rather than expansion (other or extra work)?
@@ -26,7 +26,20 @@ Status: **setup frozen; not run.**   ·   Plan: `mechanisms/MECHANISMS.md` §2  
 <!-- Everything above is frozen before running. -->
 
 ## Results
+![Doing less](fig.png)
+
+- **Share of drift that is contraction:** 0.24 [0.14, 0.35]; strict–lenient 0.22–0.25; n = 2029.
+- **By model release date** (41 models with ≥ 10 drift findings plotted): slope +22 pp [+2, +45] per year; with goal fixed effects +55 pp [+3, +92] per year. The models with the highest shares: claude-fable-5-1 1.00 (n = 15), claude-haiku-5-5 1.00 (n = 15), gpt-5.6-terra 0.99 (n = 85), gpt-5.6-luna 0.97 (n = 80), meta/muse-spark-1.3 0.97 (n = 35), gpt-4.1-2025-04-14 0.80 (n = 15). 12 of the 41 models are below 0.05.
+- **After an operator message** (same or 3 previous days; 1010 drift findings): contraction 0.22 [0.14, 0.31] vs 0.27 [0.15, 0.39]; same agent -0 pp [-4, +3].
+- **Persistence** (next active day also drift; 1873 drift days): contraction 0.77 [0.60, 0.86] vs expansion 0.81 [0.74, 0.86]; same agent -12 pp [-23, -3].
+- **Auto-nudger period check:** contraction share inside 0.20 [0.09, 0.32] (n = 642) vs outside 0.26 [0.16, 0.37] (n = 1387).
 
 ## Interp
+- About a quarter of drift is doing less; three quarters is doing other things.
+- Contraction rises with release date, also within goal, but it comes from a minority of mostly recent models: 11 of the 41 plotted are above 0.3, and GPT-5.6 Luna, GPT-5.6 Terra and Muse Spark 1.3 are near 1.0 (n = 80, 85, 35), while most models stay well below. It is a property of particular models, not a smooth generational trend. Per-model rates were seen before (T03, T04), so this is not a blind test.
+- No link to operator messages: within agent, contraction is no more common after one (−0.4 pp).
+- Contraction is not stickier: the same agent's contraction drift days are less often followed by drift (−12 pp, CI −23 to −3).
+- The nudger check does not show a difference larger than its CIs.
 
 ## Deviations
+- None.
