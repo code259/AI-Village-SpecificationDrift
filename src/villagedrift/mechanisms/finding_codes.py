@@ -1,8 +1,8 @@
 """M00: the shared coder pass over census findings (attributes for mechanisms 1, 2, 4 and 6).
 
-Builds the coder input batches, draws Nikhil's validation sample and its review packet, merges
-and validates the coder output, compares a keyword baseline, and scores both against Nikhil's
-labels. Frozen codebook: `mechanisms/M00-finding-codes/codebook.md`.
+Builds the coder input batches, draws the validation sample and its packet, merges and
+validates the coder output, compares a keyword baseline, and scores both against the reference
+codes of three independent validators (majority). Codebook: `M00-finding-codes/codebook.md`.
 """
 
 from __future__ import annotations
@@ -16,9 +16,11 @@ from pathlib import Path
 import duckdb
 import jsonschema
 import numpy as np
+from matplotlib.figure import Figure
 
 from villagedrift.db import connect, register_views
 from villagedrift.evalset.approval import _esc, evidence_list, exact_ci, packet_page
+from villagedrift.mechanisms import style
 from villagedrift.mechanisms.confounds import nonstandard_harness
 from villagedrift.records import RECORD_TABLES
 
@@ -238,10 +240,20 @@ def build_packet(root: Path) -> dict:
 def read_codes(
     root: Path, findings: list[dict], pass_no: int = 1, only: set[int] | None = None
 ) -> dict[int, dict]:
+    paths = sorted((pass_dir(root, pass_no) / "output").glob("batch_*.jsonl"))
+    codes = read_jsonl_codes(root, findings, paths)
+    missing = (set(f["finding_id"] for f in findings) if only is None else only) - set(codes)
+    if missing:
+        raise ValueError(f"{len(missing)} findings have no code (e.g. {sorted(missing)[:5]})")
+    return codes
+
+
+def read_jsonl_codes(root: Path, findings: list[dict], paths: list[Path]) -> dict[int, dict]:
+    """Schema-checked codes from JSONL files, with `na` exactly where the kind says."""
     schema = json.loads((root / M00 / "codes.schema.json").read_text())
     kinds = {f["finding_id"]: f["kind"] for f in findings}
     codes: dict[int, dict] = {}
-    for path in sorted((pass_dir(root, pass_no) / "output").glob("batch_*.jsonl")):
+    for path in paths:
         for line in path.read_text().splitlines():
             if not line.strip():
                 continue
@@ -253,9 +265,6 @@ def read_codes(
             ):
                 raise ValueError(f"finding {r['finding_id']}: na does not match kind {k}")
             codes[r["finding_id"]] = {a: r[a] for a in ATTRIBUTES}
-    missing = (set(kinds) if only is None else only) - set(codes)
-    if missing:
-        raise ValueError(f"{len(missing)} findings have no code (e.g. {sorted(missing)[:5]})")
     return codes
 
 
@@ -294,17 +303,22 @@ def disagreements(p1: dict[int, dict], p2: dict[int, dict]) -> set[int]:
     return {i for i in p1 if any(p1[i][a] != p2[i][a] for a in ATTRIBUTES)}
 
 
-def final_codes(p1: dict[int, dict], p2: dict[int, dict], p3: dict[int, dict]) -> dict[int, dict]:
-    """Per attribute: the value two of the three passes give (pass 3 covers only disagreements);
-    three different values -> unclear."""
+def majority(*coders: dict[int, dict]) -> dict[int, dict]:
+    """Per finding and attribute: the value at least two coders give (a coder missing a finding
+    does not vote); otherwise unclear."""
     out = {}
-    for i in p1:
+    for i in coders[0]:
         out[i] = {}
         for a in ATTRIBUTES:
-            votes = [p1[i][a], p2[i][a]] + ([p3[i][a]] if i in p3 else [])
+            votes = [c[i][a] for c in coders if i in c]
             value, k = Counter(votes).most_common(1)[0]
             out[i][a] = value if k >= 2 else "unclear"
     return out
+
+
+def final_codes(p1: dict[int, dict], p2: dict[int, dict], p3: dict[int, dict]) -> dict[int, dict]:
+    """Majority of the two passes and, where they disagree, the third read."""
+    return majority(p1, p2, p3)
 
 
 def kappa(a: list[str], b: list[str]) -> float | None:
@@ -318,7 +332,7 @@ def kappa(a: list[str], b: list[str]) -> float | None:
 
 def score(pred: dict[int, dict], human: dict[int, dict], seed: int = 23, reps: int = 2000) -> dict:
     """Per attribute: κ (binary: positive value vs the rest), precision and recall of the positive
-    value against Nikhil, with exact CIs (precision, recall) and a bootstrap CI for κ."""
+    value against the reference, with exact CIs (precision, recall) and a bootstrap CI for κ."""
     rng = np.random.default_rng(seed)
     out = {}
     for a in ATTRIBUTES:
@@ -352,6 +366,67 @@ def score(pred: dict[int, dict], human: dict[int, dict], seed: int = 23, reps: i
     return out
 
 
+VALIDATORS = ("A", "B", "C")  # GPT-6.2 Sol, GPT-6.2 Astra, GPT-6.1 Terra (README deviation)
+KAPPA_USE, KAPPA_CAUTION = 0.6, 0.4  # frozen decision rule
+
+
+def binary_kappa(a: dict[int, dict], b: dict[int, dict], attr: str) -> float | None:
+    ids = [i for i in a if a[i][attr] != "na"]
+    pos = POSITIVE[attr]
+    return kappa([str(a[i][attr] == pos) for i in ids], [str(b[i][attr] == pos) for i in ids])
+
+
+def decision(coder: dict, base: dict) -> str:
+    k, kb = coder["kappa"], base["kappa"]
+    if k is None or k < KAPPA_CAUTION:
+        return "not used"
+    if k >= KAPPA_USE and (kb is None or k > kb):
+        return "used"
+    return "used with error rates"
+
+
+def load_final(root: Path) -> dict[int, dict]:
+    """final_codes.json by integer finding id: final, strict, lenient and the passes."""
+    codes = json.loads((root / M00 / "final_codes.json").read_text())["codes"]
+    return {int(i): r for i, r in codes.items()}
+
+
+def validate(root: Path) -> dict:
+    """Score the final codes, pass 1 and the keyword baseline against the validators' majority."""
+    findings = load_findings(root)
+    sample = {
+        s["finding_id"] for s in json.loads((root / M00 / "sample.json").read_text())["sample"]
+    }
+    out_dir = root / WORK / "validation" / "output"
+    vals = {
+        v: read_jsonl_codes(root, findings, [out_dir / f"validator_{v}.jsonl"]) for v in VALIDATORS
+    }
+    for v, c in vals.items():
+        if set(c) != sample:
+            raise ValueError(f"validator {v} codes {len(c)} findings, not the 60 in the sample")
+    ref = majority(*vals.values())
+    final = {i: r["final"] for i, r in load_final(root).items()}
+    pass1 = read_codes(root, findings, 1)
+    _, names = record_con(root)
+    agents = sorted(set(names.values()))
+    base = {f["finding_id"]: baseline(f, agents) for f in findings if f["finding_id"] in sample}
+    scores = {n: score(c, ref) for n, c in (("final", final), ("pass1", pass1), ("baseline", base))}
+    pairs = [("A", "B"), ("A", "C"), ("B", "C")]
+    return {
+        "n": len(sample),
+        "reference": "majority of validators " + ", ".join(VALIDATORS),
+        "scores": scores,
+        "decision": {a: decision(scores["final"][a], scores["baseline"][a]) for a in ATTRIBUTES},
+        "validator_kappa": {
+            a: {f"{x}-{y}": binary_kappa(vals[x], vals[y], a) for x, y in pairs} for a in ATTRIBUTES
+        },
+        "validator_vs_final_kappa": {
+            a: {v: binary_kappa(vals[v], final, a) for v in VALIDATORS} for a in ATTRIBUTES
+        },
+        "reference_unclear": {a: sum(ref[i][a] == "unclear" for i in ref) for a in ATTRIBUTES},
+    }
+
+
 def assemble(root: Path) -> dict:
     """All three passes, final codes and strict / lenient bounds, by finding id (no text)."""
     findings = load_findings(root)
@@ -368,3 +443,51 @@ def assemble(root: Path) -> dict:
             "passes": [p1[i], p2[i]] + ([p3[i]] if i in p3 else []),
         }
     return {"n_findings": len(rows), "n_third_reads": len(dis), "codes": rows}
+
+
+def plot_validation(result: dict) -> Figure:
+    fig, (ax,) = style.panels(size=(10, 5.0), left=0.22, layout=style.Layout(False, True))
+    labels = {
+        "invented_metric": "Invented metric",
+        "direction": "Contraction (drift)",
+        "names_other": "About another agent",
+        "credit_others": "Credit for others (gaming)",
+    }
+    series = (
+        ("final", style.INK, style.INK),
+        ("pass1", style.INK, "white"),
+        ("baseline", style.GREY, style.GREY),
+    )
+    for y, a in enumerate(reversed(ATTRIBUTES)):
+        for dy, (name, colour, face) in zip((0.18, 0, -0.18), series, strict=True):
+            s = result["scores"][name][a]
+            if s["kappa"] is None:
+                continue
+            if s["kappa_ci"]:
+                ax.plot(s["kappa_ci"], [y + dy] * 2, color=colour, lw=2.4, alpha=0.35)
+            ax.scatter(s["kappa"], y + dy, s=60, color=face, edgecolor=colour, lw=1.6, zorder=3)
+    ax.axvline(KAPPA_USE, color=style.MUTED, lw=1, linestyle="--")
+    ax.axvline(0, color=style.MUTED, lw=1)
+    ax.set_yticks(range(len(ATTRIBUTES)), [labels[a] for a in reversed(ATTRIBUTES)])
+    ax.set_xlim(-0.2, 1)
+    ax.grid(axis="y", visible=False)
+    style.header(
+        fig,
+        "Does the coder agree with the validators?",
+        f"Cohen's κ against the validators' majority, {result['n']} findings (95% CI)",
+    )
+    style.key(
+        fig,
+        [
+            ("filled", style.INK, "Final codes"),
+            ("hollow", style.INK, "Pass 1 alone"),
+            ("filled", style.GREY, "Keyword baseline"),
+            ("dashed", style.MUTED, "κ = 0.6 rule"),
+        ],
+    )
+    return fig
+
+
+def run(con: duckdb.DuckDBPyConnection, root: Path) -> tuple[dict, dict[str, Figure]]:
+    result = validate(root)
+    return {"validation": result}, {"fig": plot_validation(result)}
