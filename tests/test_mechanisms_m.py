@@ -121,3 +121,42 @@ def test_majority_and_decision():
     assert decision({"kappa": 0.7}, {"kappa": 0.2}) == "used"
     assert decision({"kappa": 0.7}, {"kappa": 0.8}) == "used with error rates"
     assert decision({"kappa": 0.3}, {"kappa": 0.1}) == "not used"
+
+
+def _fallback_code(**kw):
+    base = {
+        "item_id": "r1",
+        "blocker": "yes",
+        "blocker_type": "access",
+        "blocker_record": "chat_messages:1",
+        "response": "substitute",
+        "drift_is_fallback": "yes",
+        "blocker_cleared": "yes",
+        "cleared_record": "chat_messages:2",
+        "after_clear": "kept",
+        "note": "",
+    }
+    return {**base, **kw}
+
+
+def test_fallback_na_rules():
+    from villagedrift.mechanisms.fallbacks import _na_ok
+
+    assert _na_ok(_fallback_code())
+    assert not _na_ok(_fallback_code(after_clear="na"))  # cleared fallback needs kept/returned
+    none = dict.fromkeys(
+        ("blocker_type", "response", "drift_is_fallback", "blocker_cleared", "after_clear"), "na"
+    )
+    assert _na_ok(_fallback_code(blocker="no", blocker_record=None, cleared_record=None, **none))
+    assert not _na_ok(_fallback_code(blocker="no"))
+
+
+def test_fallback_groups_and_majority():
+    from villagedrift.mechanisms.fallbacks import ATTRIBUTES, group_of, majority
+
+    c = {a: "na" for a in ATTRIBUTES}
+    assert group_of({**c, "blocker": "no"}) == "unblocked"
+    assert group_of({**c, "blocker": "yes", "response": "both"}) == "substitute"
+    assert group_of({**c, "blocker": "yes", "response": "neither"}) is None
+    a, b = {"x": {**c, "blocker": "yes"}}, {"x": {**c, "blocker": "no"}}
+    assert majority(a, b, a)["x"]["blocker"] == "yes"
