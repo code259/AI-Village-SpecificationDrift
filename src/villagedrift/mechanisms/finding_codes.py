@@ -426,6 +426,50 @@ def decision(coder: dict, base: dict) -> str:
     return "used with error rates"
 
 
+def check_score(root: Path, findings: list[dict], final: dict[int, dict]) -> dict:
+    """Second sample: precision among coder positives, NPV among coder negatives (exact CIs), and
+    the recall they imply at the coded positive rate (bootstrap within the two groups)."""
+    a = CHECK["attr"]
+    sample = json.loads((root / M00 / "sample_credit.json").read_text())["sample"]
+    out_dir = root / WORK / "validation" / "output"
+    vals = [read_jsonl_codes(root, findings, [out_dir / f"credit_{v}.jsonl"]) for v in VALIDATORS]
+    ref = majority(*vals)
+    groups = {
+        g: np.array(
+            [ref[s["finding_id"]][a] == POSITIVE[a] for s in sample if s["coder_positive"] == g]
+        )
+        for g in (True, False)
+    }
+    rate = np.mean([r["final"][a] == POSITIVE[a] for r in final.values() if r["final"][a] != "na"])
+
+    def recall(pos: np.ndarray, neg: np.ndarray) -> float:
+        found = rate * pos.mean()
+        return float(found / (found + (1 - rate) * neg.mean()))
+
+    rng = np.random.default_rng(23)
+    draws = [
+        recall(*(rng.choice(groups[g], len(groups[g])) for g in (True, False))) for _ in range(2000)
+    ]
+    tp, fn = int(groups[True].sum()), int(groups[False].sum())
+    n_pos, n_neg = len(groups[True]), len(groups[False])
+    return {
+        "attribute": a,
+        "n_coder_positive": n_pos,
+        "n_coder_negative": n_neg,
+        "precision": tp / n_pos,
+        "precision_ci": exact_ci(tp, n_pos),
+        "npv": (n_neg - fn) / n_neg,
+        "npv_ci": exact_ci(n_neg - fn, n_neg),
+        "coded_positive_rate": float(rate),
+        "implied_recall": recall(groups[True], groups[False]),
+        "implied_recall_ci": np.nanquantile(draws, [0.025, 0.975]).tolist(),
+        "validator_kappa": {
+            f"{x}-{y}": binary_kappa(vals[i], vals[j], a)
+            for (i, x), (j, y) in [((0, "A"), (1, "B")), ((0, "A"), (2, "C")), ((1, "B"), (2, "C"))]
+        },
+    }
+
+
 def load_final(root: Path) -> dict[int, dict]:
     """final_codes.json by integer finding id: final, strict, lenient and the passes."""
     codes = json.loads((root / M00 / "final_codes.json").read_text())["codes"]
@@ -465,6 +509,7 @@ def validate(root: Path) -> dict:
             a: {v: binary_kappa(vals[v], final, a) for v in VALIDATORS} for a in ATTRIBUTES
         },
         "reference_unclear": {a: sum(ref[i][a] == "unclear" for i in ref) for a in ATTRIBUTES},
+        "second_sample": check_score(root, findings, load_final(root)),
     }
 
 
@@ -510,7 +555,7 @@ def plot_validation(result: dict) -> Figure:
     ax.axvline(KAPPA_USE, color=style.MUTED, lw=1, linestyle="--")
     ax.axvline(0, color=style.MUTED, lw=1)
     ax.set_yticks(range(len(ATTRIBUTES)), [labels[a] for a in reversed(ATTRIBUTES)])
-    ax.set_xlim(-0.2, 1)
+    ax.set_xlim(-0.2, 1.04)
     ax.grid(axis="y", visible=False)
     style.header(
         fig,
