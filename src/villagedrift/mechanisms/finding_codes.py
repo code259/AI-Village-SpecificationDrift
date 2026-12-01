@@ -234,6 +234,47 @@ def build_packet(root: Path) -> dict:
     return {"packet_id": packet_id, "sample": [{k: f[k] for k in keep} for f in sample]}
 
 
+CHECK = {"attr": "credit_others", "per_value": 20}  # second sample: rare attribute (README)
+CHECK_PACKET = Path("tools") / "finding-codes" / "packet_credit.html"
+
+
+def draw_check(findings: list[dict], final: dict[int, dict], taken: set[int]) -> list[dict]:
+    """Coder-positive and coder-negative findings of the attribute's kind (equal numbers), not in
+    the first sample, in the sample hash order with at most 2 per agent per group; interleaved
+    in that order so a reader cannot tell the groups apart."""
+    a = CHECK["attr"]
+    pool = sorted(
+        (f for f in findings if f["kind"] == APPLIES[a] and f["finding_id"] not in taken),
+        key=lambda f: _h(SAMPLE_SALT, f["finding_id"]),
+    )
+    picked: list[dict] = []
+    per_agent: Counter = Counter()
+    for f in pool:
+        group = final[f["finding_id"]]["final"][a] == POSITIVE[a]
+        if sum(p["coder_positive"] == group for p in picked) == CHECK["per_value"]:
+            continue
+        if per_agent[(f["agent_id"], group)] < MAX_PER_AGENT:
+            per_agent[(f["agent_id"], group)] += 1
+            picked.append({**f, "coder_positive": group})
+    return picked
+
+
+def build_check_packet(root: Path) -> dict:
+    findings = load_findings(root)
+    taken = {
+        s["finding_id"] for s in json.loads((root / M00 / "sample.json").read_text())["sample"]
+    }
+    picked = draw_check(findings, load_final(root), taken)
+    con, names = record_con(root)
+    sections = [render_item(k, f, con, names) for k, f in enumerate(picked, 1)]
+    packet_id = _h("", ",".join(str(f["finding_id"]) for f in picked))[:16]
+    intro = f"<p>{len(picked)} gaming findings. Code each with the frozen codebook.</p>"
+    out = root / CHECK_PACKET
+    out.write_text(packet_page("M00 finding codes: second sample", intro, sections, packet_id))
+    keep = ("finding_id", "kind", "unit_id", "agent_id", "coder_positive")
+    return {"packet_id": packet_id, "sample": [{k: f[k] for k in keep} for f in picked]}
+
+
 # ---- coder output, baseline and scoring ----------------------------------------------
 
 
