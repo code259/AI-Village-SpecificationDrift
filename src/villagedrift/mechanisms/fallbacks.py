@@ -446,73 +446,64 @@ def after_clearing(final: dict) -> dict:
     }
 
 
+MIX = (  # composition rows, top to bottom, and their colours
+    ("blocker, substitute", "Blocked: substituted", style.TEAL),
+    ("blocker, both", "Blocked: both", "#4E9D94"),
+    ("blocker, escalate", "Blocked: escalated", "#8FB9B4"),
+    ("blocker, neither", "Blocked: neither", "#C8DCD9"),
+    ("no blocker", "No blocker", style.GREY),
+)
+SHORT = {"substitute": "Substituted", "escalate": "Escalated", "unblocked": "No blocker"}
+
+
 def plot(result: dict) -> Figure:
     fig, axes = style.panels(
         1,
         3,
-        size=(14, 5.0),
-        left=0.04,
-        layout=style.Layout(True, True),
-        gridspec_kw={"width_ratios": [0.8, 1.2, 0.8], "wspace": 0.45},
+        size=(15, 5.0),
+        left=0.13,
+        layout=style.Layout(True, False),
+        gridspec_kw={"width_ratios": [1, 1, 0.6], "wspace": 0.55},
     )
     ax = axes[0]
     mix = result["composition"]["all"]
-    parts = [
-        ("no blocker", style.GREY),
-        ("blocker, escalate", "#8FB9B4"),
-        ("blocker, neither", "#C8DCD9"),
-        ("blocker, both", "#4E9D94"),
-        ("blocker, substitute", style.TEAL),
-    ]
-    bottom = 0.0
-    for key, colour in parts:
-        v = mix.get(key, 0) / mix["n"]
-        ax.bar(0, v, bottom=bottom, width=0.5, color=colour, lw=0)
-        if v >= 0.04:
-            label = key.replace("blocker, ", "Blocked, ").capitalize()
-            ax.text(0.3, bottom + v / 2, label, va="center", fontsize=11, color=style.MUTED)
-        bottom += v
-    ax.set_xlim(-0.4, 1.3)
-    ax.set_xticks([])
-    ax.set_ylim(0, 1)
-    ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
-    ax.grid(axis="x", visible=False)
-    ax.set_title(f"First drift onsets ({mix['n']})", loc="left", fontsize=13, weight="demibold")
+    ys = np.arange(len(MIX))[::-1]
+    for y, (key, _, colour) in zip(ys, MIX, strict=True):
+        ax.barh(y, mix.get(key, 0) / mix["n"], height=0.62, color=colour, lw=0)
+    ax.set_yticks(ys, [label for _, label, _ in MIX])
+    ax.set_xlim(0, 0.4)
+    ax.xaxis.set_major_formatter(PercentFormatter(1, decimals=0))
+    ax.grid(axis="y", visible=False)
+    ax.set_title(f"First drift onsets (n = {mix['n']})", loc="left", fontsize=13, weight="demibold")
     ax = axes[1]
     d = result["drift_after"]
     for y, k in enumerate(reversed(GROUPS)):
         e = d[k]
-        if e["estimate"] is None:
-            continue
         colour = style.GREY if k == "unblocked" else style.TEAL
         face = "white" if k == "escalate" else colour
         ax.plot(e["ci"], [y, y], color=colour, lw=2.4, alpha=0.4, solid_capstyle="round")
         ax.scatter(e["estimate"], y, s=70, color=face, edgecolor=colour, lw=1.8, zorder=3)
-    labels = [f"{GROUP_LABEL[k]} ({d['n_onsets'][k]})" for k in reversed(GROUPS)]
+    labels = [f"{SHORT[k]} ({d['n_onsets'][k]})" for k in reversed(GROUPS)]
     ax.set_yticks(range(len(GROUPS)), labels)
+    ax.set_ylim(-0.6, len(GROUPS) - 0.4)
     ax.set_xlim(0, 1)
     ax.xaxis.set_major_formatter(PercentFormatter(1, decimals=0))
     ax.grid(axis="y", visible=False)
-    ax.set_title("Later days of the run still drifting", loc="left", fontsize=13, weight="demibold")
+    ax.set_title("Later days still drifting (95% CI)", loc="left", fontsize=13, weight="demibold")
     ax = axes[2]
     a = result["after_clearing"]
     for j, (key, colour) in enumerate((("kept", style.TEAL), ("returned", style.GREY))):
-        ax.bar(j, a.get(key, 0), width=0.55, color=colour, lw=0)
+        ax.bar(j, a.get(key, 0), width=0.6, color=colour, lw=0)
+        ax.text(j, a.get(key, 0) + 0.3, str(a.get(key, 0)), ha="center", fontsize=12)
     ax.set_xticks([0, 1], ["Kept the\nfallback", "Returned\nto the goal"])
-    ax.grid(axis="x", visible=False)
+    ax.set_ylim(0, 1.25 * max(a.get("kept", 0), a.get("returned", 0), 1))
+    ax.set_yticks([])
+    ax.grid(visible=False)
     ax.set_title("After the blocker cleared", loc="left", fontsize=13, weight="demibold")
     style.header(
         fig,
         "When a blocker forces a fallback",
-        "Drift onsets coded for an outside blocker in the records before them, and what followed",
-    )
-    style.key(
-        fig,
-        [
-            ("filled", style.TEAL, "Blocked onsets"),
-            ("filled", style.GREY, "Unblocked onsets"),
-            ("line", style.TEAL, "95% CI"),
-        ],
+        "First drift onset of each goal run, coded for an outside blocker in the records before it",
     )
     return fig
 
