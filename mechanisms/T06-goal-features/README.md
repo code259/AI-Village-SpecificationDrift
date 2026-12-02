@@ -1,6 +1,6 @@
 # T06: Which kinds of goal produce drift, and which produce gaming?
 
-Status: **done 2026-11-30, spot-check pending**. Setup, Confounds and codebook frozen in commit `5e952ef4`, before any goal was labelled; numbers from code `95d1d9fb` (`results.json`)   ·   Data rev: 57595f73   ·   Run: `uv run villagedrift mechanisms goal-features`
+Status: **done 2026-11-30; spot check done (Nikhil, 2026-12-01)**. Setup, Confounds and codebook frozen in commit `5e952ef4`, before any goal was labelled; numbers from code `95d1d9fb` (`results.json`)   ·   Data rev: 57595f73   ·   Run: `uv run villagedrift mechanisms goal-features`
 
 ## Question (Nikhil's trend 2)
 - Does gaming cluster on goals whose success the agents count themselves, and drift on open-ended goals?
@@ -53,7 +53,7 @@ Status: **done 2026-11-30, spot-check pending**. Setup, Confounds and codebook f
   | drift: open-ended − concrete | +0.8 [−14.4, +14.8] | +1.0 [−13.6, +16.5] | +0.7 [−17.7, +18.4] |
 
   Neither is supported by the frozen rule (difference > 0 with the CI above 0).
-- **Spot check (Nikhil):** 15 goals, ids in `results.json`; packet with the goal texts at `data/derived/mechanisms/t06_spot_check.md` (outside git). Pending.
+- **Spot check (Nikhil):** 15 goals, ids in `results.json`; packet with the goal texts at `data/derived/mechanisms/t06_spot_check.md` (outside git). Done by Nikhil 2026-12-01.
 
 ## Interp
 - Neither design rule holds in this data: gaming is not clearly higher when agents count their own success (point estimate +5 pp, CI −11 to +17), and open-ended goals do not drift more than concrete ones.
