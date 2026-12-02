@@ -1,8 +1,10 @@
-"""Fig 1: drift and gaming over time (T02), first-flag hazard by run day (T07), and by kind of
-goal (T06). Every number is read from those analyses' `results.json`."""
+"""Fig 1, laid out as one figure: drift and gaming over time (T02), first-flag chance by run day
+(T07), what came before the first drift onset (M03), and rates by kind of goal (T06). Every
+number is read from those analyses' `results.json`."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 import matplotlib.dates as mdates
@@ -16,15 +18,12 @@ from villagedrift.mechanisms import style
 from villagedrift.mechanisms.over_time import INDIVIDUAL_GOALS, SCAFFOLD_CHANGES
 from villagedrift.report import printing
 
-SIZE = (3.55, 5.0)  # inches: the right-hand column of the page
+INK = printing.INK
+SIZE = (3.6, 6.3)  # inches: the right-hand column of the page
+MARGIN = 0.015  # figure fraction: left edge of every panel title and row label
 KINDS = ("drift", "gaming")
-PANELS = (  # [left, bottom, width, height] in figure fractions; C needs room for its labels
-    (0.12, 0.68, 0.85, 0.22),
-    (0.12, 0.44, 0.85, 0.145),
-    (0.37, 0.05, 0.60, 0.27),
-)
 RUN_DAYS = 7  # village-goal run days plotted (day 8+ is pooled in T07)
-GOAL_ROWS = (  # (T06 feature, level, label); groups are separated by a gap
+GOAL_ROWS = (  # (T06 feature, level, label); None is a gap between groups
     ("individual_goal", "yes", "Individual goal"),
     ("individual_goal", "no", "Shared village goal"),
     None,
@@ -36,66 +35,127 @@ GOAL_ROWS = (  # (T06 feature, level, label); groups are separated by a gap
     ("metric_source", "self_reported", "Agents count"),
     ("metric_source", "none", "Nothing to count"),
 )
+PERIODS = (("before_2026_03_24", "Before 24 Mar 2026"), ("after_2026_03_24", "From 24 Mar 2026"))
+ONSET_PARTS = (  # (M03 composition keys, label, colour): blocked onsets in drift teal shades
+    (("blocker, substitute", "blocker, both"), "Blocker,\nother work", "#13786E"),
+    (("blocker, escalate",), "Blocker,\nasked for help", "#4CC2B5"),
+    (("blocker, neither", "blocker, unclear"), "Blocker,\nneither", "#A9E2DB"),
+    (("no blocker", "blocker unclear"), "No\nblocker", "#EEF2F2"),
+)
+
+
+@dataclass(frozen=True)
+class Panel:
+    letter: str
+    title: str
+    rect: tuple[float, float, float, float]  # left, bottom, width, height (figure fractions)
+
+
+WIDE, LABELLED = 0.13, 0.40  # axes left edge: panels with short tick labels / with row labels
+PANELS = (
+    Panel("A", "Share of agent-days flagged, by month", (WIDE, 0.75, 0.85, 0.17)),
+    Panel("B", "Chance of a first flag, by day of the goal run", (WIDE, 0.535, 0.85, 0.12)),
+    Panel("C", "What came before the first drift in a goal run", (LABELLED, 0.335, 0.55, 0.10)),
+    Panel("D", "By kind of goal (number of goals), same model mix", (LABELLED, 0.04, 0.57, 0.20)),
+)
+
+
+def panel_axes(fig: Figure, p: Panel) -> plt.Axes:
+    ax = fig.add_axes(p.rect)
+    top = p.rect[1] + p.rect[3] + 0.022
+    fig.text(MARGIN, top, p.letter, fontsize=printing.FONT + 1.5, weight="bold", va="bottom")
+    fig.text(
+        MARGIN + 0.05, top, p.title, fontsize=printing.FONT + 1, weight="demibold", va="bottom"
+    )
+    return ax
+
+
+def interval(ax: plt.Axes, x, lo, hi, colour: str, horizontal: bool = False) -> None:
+    pts = ([lo, hi], [x, x]) if horizontal else ([x, x], [lo, hi])
+    ax.plot(*pts, color=colour, lw=1.8, alpha=0.35, solid_capstyle="round")
 
 
 def over_time(ax: plt.Axes, t02: dict) -> None:
     months = sorted(t02["monthly"])
     x = np.array([np.datetime64(f"{m}-15") for m in months])
+    end = x[-1] + np.timedelta64(16, "D")
+    ax.axvspan(np.datetime64(INDIVIDUAL_GOALS), end, color=style.GRID, alpha=0.7, lw=0, zorder=0)
+    ax.text(
+        np.datetime64(INDIVIDUAL_GOALS) + np.timedelta64(7, "D"),
+        0.82,
+        "Individual\ngoals",
+        fontsize=printing.FONT - 0.5,
+        va="top",
+    )
     for k in KINDS:
         v = [t02["monthly"][m][k] for m in months]
         lo, hi = zip(*(e["ci"] for e in v), strict=True)
         colour = style.KIND_COLOUR[k]
-        ax.fill_between(x, lo, hi, color=colour, alpha=0.15, lw=0)
-        ax.plot(x, [e["rate"] for e in v], color=colour, lw=1.4)
-    ax.axvspan(
-        np.datetime64(INDIVIDUAL_GOALS),
-        x[-1] + np.timedelta64(16, "D"),
-        color=style.GRID,
-        alpha=0.6,
-        lw=0,
-        zorder=0,
-    )
-    ax.text(
-        np.datetime64(INDIVIDUAL_GOALS) + np.timedelta64(6, "D"),
-        0.93,
-        "Individual\ngoals",
-        fontsize=printing.FONT - 0.5,
-        color=style.MUTED,
-        va="top",
-    )
+        ax.fill_between(x, lo, hi, color=colour, alpha=0.14, lw=0)
+        ax.plot(x, [e["rate"] for e in v], color=colour, lw=1.5)
     for when, _ in SCAFFOLD_CHANGES:
-        ax.plot([np.datetime64(when)] * 2, [0.97, 1.0], color=style.MUTED, lw=0.8)
-    ax.set_ylim(0, 1)
-    ax.set_xlim(x[0] - np.timedelta64(16, "D"), x[-1] + np.timedelta64(16, "D"))
+        ax.plot([np.datetime64(when)] * 2, [0.86, 0.9], color=INK, lw=0.7)
+    ax.set_ylim(0, 0.9)
+    ax.set_xlim(x[0] - np.timedelta64(16, "D"), end)
     ax.xaxis.set_major_locator(mdates.MonthLocator(bymonth=(1, 7)))
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%b %Y"))
+    ax.yaxis.set_major_formatter(PercentFormatter(1, 0))
     ax.grid(axis="x", visible=False)
-    printing.panel_title(ax, "A", "Share of agent-days, by month")
 
 
-def onset(ax: plt.Axes, t07: dict, recovery: float) -> None:
+def onset(ax: plt.Axes, t07: dict) -> None:
     for j, k in enumerate(KINDS):
         bins = [b for b in t07["village"][k]["bins"] if b["bin"] <= RUN_DAYS]
-        x = np.array([b["bin"] for b in bins]) + (j - 0.5) * 0.18
+        x = np.array([b["bin"] for b in bins]) + (j - 0.5) * 0.2
         colour = style.KIND_COLOUR[k]
         for xi, b in zip(x, bins, strict=True):
-            ax.plot([xi, xi], b["ci"], color=colour, lw=1.6, alpha=0.35, solid_capstyle="round")
-        ax.plot(x, [b["hazard"] for b in bins], color=colour, lw=0.8, marker="o", ms=3.2)
-    ax.text(
-        1.6,
-        0.40,
-        f"Next-day recovery from drift: {recovery:.2f}",
-        ha="left",
-        va="top",
-        fontsize=printing.FONT - 0.5,
-        color=style.MUTED,
+            interval(ax, xi, *b["ci"], colour)
+        ax.plot(x, [b["hazard"] for b in bins], color=colour, lw=0.9, marker="o", ms=3.4)
+    ax.set_xticks(
+        range(1, RUN_DAYS + 1), [f"Day {d}" if d == 1 else str(d) for d in range(1, RUN_DAYS + 1)]
     )
-    ax.set_xticks(range(1, RUN_DAYS + 1))
     ax.set_xlim(0.5, RUN_DAYS + 0.5)
     ax.set_ylim(0, 0.42)
-    ax.set_xlabel("Day of the goal run (village goals)", color=style.MUTED, labelpad=2)
+    ax.yaxis.set_major_formatter(PercentFormatter(1, 0))
     ax.grid(axis="x", visible=False)
-    printing.panel_title(ax, "B", "Chance of a first flag that day")
+
+
+def before_onset(ax: plt.Axes, m03: dict) -> None:
+    """Stacked shares per period; segments labelled directly above the first bar."""
+    for y, (key, _) in enumerate(PERIODS):
+        comp = m03["composition"][key]
+        left = 0.0
+        for keys, label, colour in ONSET_PARTS:
+            share = sum(comp[k] for k in keys) / comp["n"]
+            ax.barh(y, share, left=left, height=0.62, color=colour, lw=0)
+            if y == 0:
+                ax.text(
+                    left + share / 2,
+                    -0.42,
+                    label,
+                    ha="center",
+                    va="bottom",
+                    fontsize=printing.FONT - 0.8,
+                    linespacing=1.0,
+                )
+            left += share
+        blocked = sum(comp[k] for keys, *_ in ONSET_PARTS[:3] for k in keys) / comp["n"]
+        ax.text(
+            blocked + 0.015,
+            y,
+            f"{blocked:.0%}",
+            va="center",
+            fontsize=printing.FONT - 0.5,
+            weight="demibold",
+        )
+    ax.set_yticks(
+        range(len(PERIODS)), [f"{label} ({m03['composition'][k]['n']})" for k, label in PERIODS]
+    )
+    ax.set_ylim(len(PERIODS) - 0.45, -1.15)
+    ax.set_xlim(0, 1)
+    ax.set_xticks([0, 0.25, 0.5, 0.75, 1])
+    ax.xaxis.set_major_formatter(PercentFormatter(1, 0))
+    ax.grid(False)
 
 
 def goal_kinds(ax: plt.Axes, t06: dict) -> None:
@@ -108,59 +168,48 @@ def goal_kinds(ax: plt.Axes, t06: dict) -> None:
         lv = t06["levels"][feature][level]
         for j, k in enumerate(KINDS):
             e, colour = lv[k], style.KIND_COLOUR[k]
-            yy = y + (j - 0.5) * 0.3
-            ax.plot(
-                e["adjusted_ci"], [yy, yy], color=colour, lw=1.6, alpha=0.35, solid_capstyle="round"
-            )
-            ax.scatter(e["adjusted"], yy, s=10, color=colour, zorder=3, lw=0)
+            yy = y + (j - 0.5) * 0.32
+            interval(ax, yy, *e["adjusted_ci"], colour, horizontal=True)
+            ax.scatter(e["adjusted"], yy, s=11, color=colour, zorder=3, lw=0)
         labels.append(f"{label} ({lv['n_goals']})")
         ys.append(y)
         y += 1
     ax.set_yticks(ys, labels)
     ax.set_ylim(y - 0.4, -0.6)
     ax.set_xlim(0, 0.6)
+    ax.xaxis.set_major_formatter(PercentFormatter(1, 0))
     ax.grid(axis="y", visible=False)
-    printing.panel_title(ax, "C", "By kind of goal (n goals)")
 
 
-def plot(t02: dict, t07: dict, t06: dict, recovery: float) -> Figure:
+def plot(t02: dict, t07: dict, m03: dict, t06: dict) -> Figure:
     printing.apply()
     fig = plt.figure(figsize=SIZE)
-    axes = [fig.add_axes(rect) for rect in PANELS]
-    over_time(axes[0], t02)
-    onset(axes[1], t07, recovery)
-    goal_kinds(axes[2], t06)
-    for ax in axes:
-        (ax.yaxis if ax is not axes[2] else ax.xaxis).set_major_formatter(PercentFormatter(1, 0))
-    handles = [Line2D([], [], color=style.KIND_COLOUR[k], lw=1.6) for k in KINDS]
-    handles.append(Line2D([], [], color=style.MUTED, marker="|", ls="none", ms=5))
+    a, b, c, d = (panel_axes(fig, p) for p in PANELS)
+    over_time(a, t02)
+    onset(b, t07)
+    before_onset(c, m03)
+    goal_kinds(d, t06)
+    for ax in (c, d):  # row labels start at the shared left margin
+        ax.tick_params(axis="y", pad=2)
+    handles = [Line2D([], [], color=style.KIND_COLOUR[k], lw=1.8) for k in KINDS]
+    handles.append(Line2D([], [], color=INK, marker="|", ls="none", ms=5))
     fig.legend(
         handles,
         ["Drift", "Gaming", "Harness change"],
         loc="upper left",
-        bbox_to_anchor=(0.02, 0.995),
+        bbox_to_anchor=(MARGIN - 0.01, 1.0),
         ncol=3,
         frameon=False,
-        labelcolor=style.MUTED,
-        handlelength=1.4,
-    )
-    fig.text(
-        0.02,
-        0.012,
-        style.CREDIT,
-        ha="left",
-        va="center",
-        fontsize=printing.FONT - 1,
-        color=style.MUTED,
+        handlelength=1.5,
+        columnspacing=1.4,
     )
     return fig
 
 
 def run(root: Path) -> Figure:
-    t04 = printing.results(root, "T04-generations")
     return plot(
         printing.results(root, "T02-over-time"),
         printing.results(root, "T07-onset-in-run"),
+        printing.results(root, "M03-fallbacks"),
         printing.results(root, "T06-goal-features"),
-        t04["recovery"]["next_day"]["pooled"],
     )
