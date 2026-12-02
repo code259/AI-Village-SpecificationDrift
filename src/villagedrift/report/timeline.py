@@ -233,7 +233,7 @@ def callouts(fig: Figure, ax: plt.Axes, rcon, ys: dict[str, tuple[int, str]], da
             color=style.MUTED,
             ha="right",
             va="top",
-            family="monospace",
+            family="Menlo",
         )
         fig.add_artist(
             ConnectionPatch(

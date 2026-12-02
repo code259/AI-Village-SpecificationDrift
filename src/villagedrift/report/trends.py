@@ -19,9 +19,9 @@ from villagedrift.report import printing
 SIZE = (3.55, 5.0)  # inches: the right-hand column of the page
 KINDS = ("drift", "gaming")
 PANELS = (  # [left, bottom, width, height] in figure fractions; C needs room for its labels
-    (0.12, 0.69, 0.85, 0.225),
-    (0.12, 0.455, 0.85, 0.15),
-    (0.37, 0.05, 0.60, 0.28),
+    (0.12, 0.68, 0.85, 0.22),
+    (0.12, 0.44, 0.85, 0.145),
+    (0.37, 0.05, 0.60, 0.27),
 )
 RUN_DAYS = 7  # village-goal run days plotted (day 8+ is pooled in T07)
 GOAL_ROWS = (  # (T06 feature, level, label); groups are separated by a gap
