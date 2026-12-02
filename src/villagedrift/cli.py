@@ -18,6 +18,7 @@ from villagedrift.evalset import commands as eval_commands
 from villagedrift.ingest import ingest
 from villagedrift.mechanisms import commands as mechanisms_commands
 from villagedrift.records import fetch_record
+from villagedrift.report import commands as report_commands
 from villagedrift.screen import commands as screen_commands
 
 # `query` is read-only: one SELECT-like statement, nothing that writes or attaches.
@@ -149,6 +150,7 @@ def main() -> None:
     screen_commands.add_parser(sub)
     census_commands.add_parser(sub)
     mechanisms_commands.add_parser(sub)
+    report_commands.add_parser(sub)
 
     args = p.parse_args()
     if args.cmd == "bundle" and args.agent and args.day is None:
@@ -174,6 +176,8 @@ def main() -> None:
         census_commands.run(args)
     elif args.cmd == "mechanisms":
         mechanisms_commands.run(args)
+    elif args.cmd == "report-figures":
+        report_commands.run(args)
 
 
 if __name__ == "__main__":
