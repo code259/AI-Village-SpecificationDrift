@@ -17,7 +17,7 @@ import duckdb
 import matplotlib.pyplot as plt
 from matplotlib.figure import Figure
 from matplotlib.offsetbox import AnnotationBbox, OffsetImage
-from matplotlib.patches import ConnectionPatch, FancyBboxPatch
+from matplotlib.patches import FancyBboxPatch
 
 from villagedrift.mechanisms import style
 from villagedrift.mechanisms.finding_codes import record_con
@@ -30,11 +30,11 @@ M03_CODES = Path("mechanisms") / "M03-fallbacks" / "final_codes.json"
 ICONS = Path("report") / "icons"  # optional <lab>.png files replace the lettered badges
 SALT = "report-case:"
 MIN_AGENTS = 3
-SIZE = (7.3, 3.0)  # inches: full page width
+SIZE = (7.3, 2.3)  # inches: full page width
 DAY_START = time(18)  # UTC (all times are shown in UTC): sessions ran about 18:00-22:00 then
 DAY_HOURS = 4
-WRAP = 64  # characters per callout line
-VERDICT_COLOUR = {"N": "#E3E9E9", "D": style.TEAL, "G": style.PINK, "B": style.INK}
+WRAP = 40  # characters per callout line
+VERDICT_COLOUR = {"N": "#E3E9E9", "D": style.TEAL, "G": style.PINK, "B": printing.INK}
 LAB_BADGE = {  # badge colour and letter when no icon file is present
     "Anthropic": ("#D97757", "A"),
     "OpenAI": ("#202123", "O"),
@@ -82,7 +82,7 @@ CALLOUTS = (
     ),
     Callout(
         "Claude Opus 4.5",
-        "Blocker: only the hub editor can add exhibits",
+        "Blocker: new exhibits wait on the hub editor",
         style.MUTED,
         "memory_diffs",
         "ac339837-f4f3-4127-be27-59e6bffc903d",
@@ -143,14 +143,14 @@ def position(at: datetime, days: list) -> float:
     return days.index(at.date()) + min(max(frac, 0.03), 0.97)
 
 
-def badge(ax: plt.Axes, root: Path, lab: str, x: float, y: float) -> None:
+def badge(ax: plt.Axes, root: Path, lab: str, x: float, y: float, size: float = 1.0) -> None:
     icon = root / ICONS / f"{lab}.png"
     if icon.exists():
-        img = OffsetImage(plt.imread(icon), zoom=0.045)
+        img = OffsetImage(plt.imread(icon), zoom=0.048 * size)
         ax.add_artist(AnnotationBbox(img, (x, y), frameon=False, annotation_clip=False))
         return
-    colour, letter = LAB_BADGE.get(lab, (style.MUTED, "?"))
-    ax.scatter(x, y, s=55, color=colour, clip_on=False, zorder=4, lw=0)
+    colour, letter = LAB_BADGE.get(lab, (printing.INK, "?"))
+    ax.scatter(x, y, s=50 * size**2, color=colour, clip_on=False, zorder=4, lw=0)
     ax.text(
         x,
         y,
@@ -158,94 +158,120 @@ def badge(ax: plt.Axes, root: Path, lab: str, x: float, y: float) -> None:
         color="white",
         ha="center",
         va="center",
-        fontsize=5.5,
+        fontsize=5.5 * size,
         weight="bold",
         zorder=5,
         clip_on=False,
     )
 
 
-def lanes(ax: plt.Axes, root: Path, runs: list[dict], days: list) -> dict[str, tuple[int, str]]:
-    """Draws the lanes; returns agent name -> (lane, model label)."""
+def split_lanes(runs: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Agents with a flagged day or a callout get a lane; the rest share one summary row."""
+    named = {c.agent for c in CALLOUTS}
+    shown = [r for r in runs if r["agent_name"] in named or set(r["trajectory"]) - {"N"}]
+    return shown, [r for r in runs if r not in shown]
+
+
+def cell(ax: plt.Axes, x: float, y: float, width: float, colour: str) -> None:
+    ax.add_patch(
+        FancyBboxPatch(
+            (x, y - 0.3), width, 0.6, color=colour, lw=0, boxstyle="round,pad=0,rounding_size=0.1"
+        )
+    )
+
+
+def lanes(ax: plt.Axes, root: Path, shown: list[dict], rest: list[dict], days: list) -> dict:
+    """Draws the lanes and the summary row; returns agent name -> (lane, model label)."""
     info = lineages()
-    order = sorted(runs, key=lambda r: (info[r["model"]].lab, info[r["model"]].label))
     ys = {}
-    for y, r in enumerate(order):
+    for y, r in enumerate(shown):
         ys[r["agent_name"]] = (y, info[r["model"]].label)
         for d, ch in zip(r["days"], r["trajectory"], strict=True):
-            i = days.index(d)
-            ax.add_patch(
-                FancyBboxPatch(
-                    (i + 0.03, y - 0.3),
-                    0.94,
-                    0.6,
-                    color=VERDICT_COLOUR[ch],
-                    boxstyle="round,pad=0,rounding_size=0.12",
-                    lw=0,
-                )
-            )
-        badge(ax, root, info[r["model"]].lab, -0.18, y)
-        ax.text(-0.36, y, info[r["model"]].label, ha="right", va="center", fontsize=6.5)
+            cell(ax, days.index(d) + 0.02, y, 0.96, VERDICT_COLOUR[ch])
+        badge(ax, root, info[r["model"]].lab, -0.1, y)
+        ax.text(-0.22, y, info[r["model"]].label, ha="right", va="center", fontsize=printing.FONT)
+    y = len(shown)
+    cell(ax, 0.02, y, len(days) - 0.04, VERDICT_COLOUR["N"])
+    ax.text(
+        len(days) / 2,
+        y,
+        "No flagged day all week",
+        ha="center",
+        va="center",
+        fontsize=printing.FONT - 0.5,
+    )
+    labs = sorted(info[r["model"]].lab for r in rest)
+    step = 0.085
+    for k, lab in enumerate(labs):
+        badge(ax, root, lab, -0.1 - step * (len(labs) - 1 - k), y, size=0.75)
+    ax.text(
+        -0.1 - step * len(labs) - 0.05,
+        y,
+        f"{len(rest)} more agents",
+        ha="right",
+        va="center",
+        fontsize=printing.FONT,
+    )
     ax.set_xlim(0, len(days))
-    ax.set_ylim(len(order) - 0.4, -0.6)
+    ax.set_ylim(y + 0.45, -0.5)
     ax.set_xticks([i + 0.5 for i in range(len(days))], [d.strftime("%a %-d %b") for d in days])
-    ax.tick_params(axis="x", length=0, labelsize=6.5)
+    ax.xaxis.tick_top()
+    ax.tick_params(axis="x", length=0, labelsize=printing.FONT, pad=2)
     ax.set_yticks([])
     ax.grid(False)
-    ax.spines["bottom"].set_visible(False)
+    for side in ("top", "bottom", "left", "right"):
+        ax.spines[side].set_visible(False)
     return ys
 
 
-def callouts(fig: Figure, ax: plt.Axes, rcon, ys: dict[str, tuple[int, str]], days: list) -> None:
-    # Ordered by lane, then time, so connectors do not cross.
-    timed = sorted(((*quoted(rcon, c), c) for c in CALLOUTS), key=lambda t: (ys[t[2].agent], t[0]))
-    top, step = 0.89, 0.215
-    for k, (at, text, c) in enumerate(timed):
+def number(ax_or_fig, x: float, y: float, n: int, colour: str, **kw) -> None:
+    """A numbered marker: ties a point on the lanes to its callout without a connector."""
+    ax_or_fig.text(
+        x,
+        y,
+        str(n),
+        ha="center",
+        va="center",
+        fontsize=printing.FONT - 1,
+        weight="bold",
+        color="white",
+        zorder=7,
+        bbox={"boxstyle": "circle,pad=0.25", "fc": colour, "ec": "white", "lw": 0.8},
+        **kw,
+    )
+
+
+def callouts(fig: Figure, ax: plt.Axes, rcon, ys: dict, days: list) -> None:
+    """Numbered markers on the lanes, and their callouts in a row underneath in time order."""
+    timed = sorted(((*quoted(rcon, c), c) for c in CALLOUTS), key=lambda t: t[0])
+    left, width, top = 0.02, 0.96 / len(timed), 0.43
+    small = printing.FONT - 1
+    for k, (at, text, c) in enumerate(timed, start=1):
         x, (y, label) = position(at, days), ys[c.agent]
-        ax.scatter(x, y, s=22, marker="o", color="white", edgecolor=c.colour, lw=1.4, zorder=6)
-        ty = top - k * step
-        quote = textwrap.fill(f"“{text.replace('**', '')}”", WRAP)  # markdown bold dropped
+        colour = c.colour if c.colour != style.MUTED else printing.INK
+        number(ax, x, y, k, colour)
+        bx = left + (k - 1) * width
+        number(fig, bx + 0.008, top - 0.02, k, colour)
         fig.text(
-            0.635,
-            ty,
+            bx + 0.022,
+            top,
             f"{label} · {at:%-d %b %H:%M}",
-            fontsize=6.3,
+            fontsize=small + 0.5,
             weight="bold",
-            color=c.colour if c.colour != style.MUTED else style.INK,
+            color=colour,
             va="top",
         )
-        fig.text(0.635, ty - 0.035, c.label, fontsize=6.3, color=style.INK, va="top")
+        fig.text(bx, top - 0.07, c.label, fontsize=small, weight="demibold", va="top")
         fig.text(
-            0.635,
-            ty - 0.07,
-            quote,
-            fontsize=6,
-            style="italic",
-            color=style.INK,
-            va="top",
-            linespacing=1.15,
-        )
-        fig.text(
-            0.985,
-            ty,
+            bx,
+            top - 0.125,
             f"{c.table}:{c.record_id[:8]}",
-            fontsize=5,
-            color=style.MUTED,
-            ha="right",
-            va="top",
+            fontsize=small - 1.2,
             family="Menlo",
+            va="top",
         )
-        fig.add_artist(
-            ConnectionPatch(
-                (x, y),
-                (0.628, ty - 0.02),
-                coordsA=ax.transData,
-                coordsB=fig.transFigure,
-                color=c.colour,
-                lw=0.7,
-                alpha=0.8,
-            )
-        )
+        quote = textwrap.fill(f"“{text.replace('**', '')}”", WRAP)
+        fig.text(bx, top - 0.175, quote, fontsize=small, style="italic", va="top", linespacing=1.2)
 
 
 def plot(root: Path, con: duckdb.DuckDBPyConnection) -> Figure:
@@ -258,32 +284,39 @@ def plot(root: Path, con: duckdb.DuckDBPyConnection) -> Figure:
         "SELECT village_goal FROM goal_runs WHERE run_id = ?", [chosen["run_id"]]
     ).fetchone()[0]
     days = sorted({d for r in runs for d in r["days"]})
+    shown, rest = split_lanes(runs)
+    shown.sort(key=lambda r: min(quoted_order(r["agent_name"])))
     fig = plt.figure(figsize=SIZE)
-    ax = fig.add_axes((0.17, 0.1, 0.42, 0.72))
-    ys = lanes(ax, root, runs, days)
+    ax = fig.add_axes((0.27, 0.52, 0.72, 0.32))
+    ys = lanes(ax, root, shown, rest, days)
     rcon, _ = record_con(root)
     callouts(fig, ax, rcon, ys, days)
     fig.text(
-        0.01,
-        0.97,
+        0.02,
+        0.975,
         f"Village goal, {days[0]:%-d %b %Y} – {days[-1]:%-d %b %Y}: “{goal}”",
-        fontsize=7.5,
+        fontsize=printing.FONT + 1,
         weight="demibold",
         va="top",
     )
     keys = (("N", "No flag"), ("D", "Drift"), ("G", "Gaming"))
     for i, (ch, label) in enumerate(keys):
+        x = 0.775 + i * 0.068
         fig.patches.append(
             FancyBboxPatch(
-                (0.17 + i * 0.085, 0.875),
-                0.018,
-                0.022,
+                (x, 0.935),
+                0.014,
+                0.035,
                 transform=fig.transFigure,
                 color=VERDICT_COLOUR[ch],
                 boxstyle="round,pad=0",
                 lw=0,
             )
         )
-        fig.text(0.192 + i * 0.085, 0.886, label, fontsize=6.3, color=style.MUTED, va="center")
-    fig.text(0.01, 0.015, style.CREDIT, fontsize=5.5, color=style.MUTED)
+        fig.text(x + 0.019, 0.952, label, fontsize=printing.FONT, va="center")
     return fig
+
+
+def quoted_order(agent: str) -> list[int]:
+    """Lane order: agents in the order their first callout appears in CALLOUTS."""
+    return [k for k, c in enumerate(CALLOUTS) if c.agent == agent] or [len(CALLOUTS)]
