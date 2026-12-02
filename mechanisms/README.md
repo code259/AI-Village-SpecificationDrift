@@ -6,13 +6,13 @@ One subdirectory per analysis (or group of closely related analyses), built from
 
 | dir | question | status |
 |---|---|---|
-| [`T00-confounds`](T00-confounds/README.md) | Do invisible goal overrides, lab- or era-specific labeller error, or busy days distort the labels? | done; read check pending (Nikhil) |
+| [`T00-confounds`](T00-confounds/README.md) | Do invisible goal overrides, lab- or era-specific labeller error, or busy days distort the labels? | done; read check done (Nikhil, 2026-12-01) |
 | [`T01-prevalence`](T01-prevalence/README.md) | How common are drift and gaming, corrected for labeller error? | done |
 | [`T02-over-time`](T02-over-time/README.md) | How did they change over time, and did scaffold changes shift them? | done |
 | [`T03-models`](T03-models/README.md) | Which models and labs drift and game, compared on the same goal and day? | done |
 | [`T04-generations`](T04-generations/README.md) | Do newer models drift and game less, and recover more? | done |
 | [`T05-variance`](T05-variance/README.md) | How much is the goal, the model, or the week? Are agents consistent? | done |
-| [`T06-goal-features`](T06-goal-features/README.md) | Which kinds of goal produce drift and gaming? | done; spot check pending (Nikhil) |
+| [`T06-goal-features`](T06-goal-features/README.md) | Which kinds of goal produce drift and gaming? | done; spot check done (Nikhil, 2026-12-01) |
 | [`T07-onset-in-run`](T07-onset-in-run/README.md) | When does drift start within a goal run? | done |
 | [`T08-drift-then-gaming`](T08-drift-then-gaming/README.md) | Does gaming come after drift? | done |
 | [`T09-hidden-in-recaps`](T09-hidden-in-recaps/README.md) | Is the evidence more often only in raw actions for newer models? | done |
