@@ -11,3 +11,8 @@ One-page report (`report.tex`, built with `tectonic report.tex`) and its two fig
 - **Draw:** candidates ordered by `sha256("report-case:" + run_id)`; the first is used. No other candidate is looked at for the figure.
 - **Why these criteria:** a blocker followed by a fallback is the most common onset pattern measured (M03); several agents on one goal show models side by side; a gaming day lets one figure show both kinds.
 - **Quotes:** every quote in a callout is a finding's evidence quote or an excerpt of the cited record, and is checked by code against the raw record text. Each callout carries its record id.
+
+## Building
+- `uv run villagedrift report-figures`, then `cd report && tectonic report.tex`.
+- `figures/` and `report.pdf` are not in git: Fig 2 quotes raw records. The code holds only record ids and character spans; the text is read from the raw data at build time.
+- Optional icons: `report/icons/<lab>.png` (e.g. `Anthropic.png`) replace the lettered badges.
