@@ -1,5 +1,7 @@
 # T11: Goal wording, incentives and mechanics within T06 extremes
 
+Status **analysis complete, human spot check pending.** Design frozen in `15cad247`. Codebook frozen in `428be6a6`. Analysis code `711947a6`. Dataset revision `57595f73`. Run `uv run villagedrift mechanisms goal-specifics` with the census and T06 goal inputs.
+
 ## Question
 
 - Which features of a goal's text or kickoff go with higher drift or gaming, within the T06 extreme classes and across other goals?
@@ -25,12 +27,71 @@
 
 ## Results
 
-Pending.
+![Post hoc model-adjusted contrasts for drift and gaming](fig.png)
+
+- 87 goals and 5,945 standard-harness agent-days. The discovery union contains 78 unique goals. The holdout contains 9 goals and 554 agent-days.
+- T06 extreme classes and model-adjusted rates.
+
+| Outcome | Extreme | T06 level | Goals | Agent-days | Adjusted rate [95% CI] |
+|---|---|---|---:|---:|---:|
+| Drift | high | `individual_goal = yes` | 36 | 3,004 | 46.3% [39.0%, 56.4%] |
+| Drift | low | `interaction = collaborative` | 20 | 1,491 | 20.3% [12.0%, 30.4%] |
+| Gaming | high | `interaction = competitive` | 9 | 558 | 31.5% [10.1%, 53.4%] |
+| Gaming | low | `concreteness = open_ended` | 34 | 1,714 | 7.7% [0.1%, 14.6%] |
+
+- The two gaming classes share one goal. Five drift entries and two gaming entries have descriptive adjusted goal rates unavailable under the ranking rules.
+- All four readers completed their packets. All three blind labellers supplied 87 codes per feature. All 16 features cleared κ ≥ 0.60.
+- All 548 finding references across the reader outputs matched their sampled goal and kind. All 967 unique evidence IDs resolved in the record store. The frozen ledger retains 374 finding citations and 946 unique record IDs.
+
+Each contrast is yes minus no in percentage points, with a 95% goal-cluster CI and Holm adjusted p. Class refers to the source class frozen in the discovery ledger. O indicates insufficient model overlap. B indicates 1,561 of 2,000 finite fits, below the 1,600 minimum. `results.json` has goal and day counts, raw rates, overlapping goals and days, finite fit counts and both sensitivity specifications.
+
+### Drift
+
+| Feature | κ | Unanimous | Yes | All goals | Source class | Held out |
+|---|---:|---:|---:|---|---|---|
+| Audience growth count (high) | 0.96 | 86 | 9 | +26.7 [+14.2, +44.6], 0.084 | O | O |
+| Unmeasured population welfare (high) | 1.00 | 87 | 5 | +33.9 [-18.7, +76.1], 1.000 | O | O |
+| Success depends on counterparts (high) | 0.96 | 86 | 11 | +30.0 [+4.5, +56.1], 0.154 | O | O |
+| Required external validation (low) | 0.96 | 86 | 8 | -2.9 [-24.0, +28.2], 1.000 | -10.1 [-27.3, +5.3], 0.864 | O |
+| Explicit boundary on methods (low) | 0.88 | 80 | 27 | -8.9 [-18.9, +6.0], 1.000 | -1.9 [-22.9, +19.9], 1.000 | +2.6 [-16.8, +26.2], 0.808 |
+| Quantity with a merit criterion (high) | 1.00 | 87 | 10 | +8.0 [-9.9, +30.9], 1.000 | O | O |
+| Required work on a prior artifact (low) | 1.00 | 87 | 2 | -2.8 [-31.9, +25.1], 1.000 | +11.5 [-22.8, +38.3], 1.000 | O |
+| Specified work after a checkpoint (low) | 0.87 | 82 | 16 | -7.2 [-19.8, +8.3], 1.000 | +3.2 [-16.3, +19.7], 1.000 | +12.0 [-4.8, +28.8], 0.428 |
+
+### Gaming
+
+| Feature | κ | Unanimous | Yes | All goals | Source class | Held out |
+|---|---:|---:|---:|---|---|---|
+| Credit depends on provenance (high) | 0.96 | 86 | 8 | +26.2 [+7.0, +45.8], 0.021 | +35.5 [-18.7, +68.1], 0.313 | +4.5 [-15.3, +22.2], 0.628 |
+| Entrant-supplied scoring evidence (high) | 0.90 | 86 | 3 | +59.6 [+51.8, +66.1], 0.003 | +63.6 [+52.5, +71.1], 0.003 | O |
+| Choice of scored instances (high) | 0.96 | 86 | 9 | +42.0 [+27.6, +55.5], 0.003 | +55.8 [+30.4, +69.9], 0.003 | O |
+| Repeatable scoring units (high) | 1.00 | 87 | 19 | +31.8 [+15.8, +47.5], 0.003 | +12.8 [-35.9, +55.3], 0.598 | O |
+| Assigned firsthand checker (high) | 1.00 | 87 | 2 | -12.5 [-19.8, -3.5], 0.003 | O | O |
+| Self-chosen primary goal (low) | 1.00 | 87 | 11 | -15.7 [-23.2, -10.9], 0.003 | -10.7 [-22.3, -2.4], 0.150 | O |
+| Beneficiary improvement (low) | 0.97 | 86 | 12 | +1.0 [-12.2, +17.6], 0.896 | +6.1 [-6.8, +13.0], 0.402 | O |
+| Credit depends on being first (high) | 1.00 | 87 | 3 | B | O | O |
+
+### Checks
+
+- The two held-out drift comparisons have 6 vs 3 and 2 vs 7 goals with same-model overlap. The held-out gaming comparison has 3 vs 6. Counts are yes vs no.
+- In the all-goals gaming sensitivity checks, the two source-class leads retain their sign when excluding override windows and with model-by-harness-era fixed effects. Entrant-supplied evidence is +59.1 pp and +61.1 pp in those specifications. Choice of scored instances is +45.1 pp and +45.3 pp.
+- The 10-goal human spot check is pending. Its packet is at `data/derived/mechanisms/t11/spot_check.md` outside git. The IDs are in `results.json`.
+
+### Discovery observations
+
+- Publication and inventory totals guided work selection in several drift findings (129, 1688). Monitoring and logging sometimes became standing work (1603, 2885).
+- In sampled gaming findings, gross output totals included out-of-scope entries or repeats (2078, 1692). Full individual credit sometimes remained despite unmet or unverified assistance or eligibility conditions (881, 694).
+- The discovery ledger gives the supporting goal and finding IDs. The `evidence_by_finding_id` mapping in `results.json` gives the source record IDs.
 
 ## Interp
 
-Pending.
+- Zero of the three supported held-out comparisons met the frozen evidence rule. The other 13 comparisons lacked the required overlap.
+- In the source class for competitive goals, entrant-supplied scoring evidence and choice of scored instances had positive contrasts after Holm correction. Neither feature had enough held-out overlap for a test. Both remain discovery leads.
+- No drift contrast passed Holm at 0.05 in any scope. Model-by-harness-era adjustment reversed four all-goals drift point estimates. The data support post hoc comparisons with limited overlap and pending human label validation.
 
 ## Deviations
 
-None recorded.
+- **API restarts.** Earlier Codex launches and a minimal diagnostic request returned HTTP 400 before discovery. After service recovered, four discovery readers and three labellers completed in fresh T3-delegated Codex sessions with GPT-6.2 Sol at high reasoning.
+- **Packet display.** Readers loaded bounded excerpts of their assigned file to avoid tool-output truncation. The shared packets and their membership were unchanged.
+- **Security-sensitive text.** The inherited packet builder masked one kickoff line and one gaming finding line. The kickoff mask appeared in the blind input as well. All goals and findings remained in their sampled positions.
+- **Harness-era specification.** The sensitivity comparison uses the nine distinct PT dates marked as regime boundaries in the derived scaffold-event table.
