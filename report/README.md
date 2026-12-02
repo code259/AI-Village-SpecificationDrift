@@ -15,5 +15,5 @@ One-page report (`report.tex`, built with `tectonic report.tex`) and its two fig
 
 ## Building
 - `uv run villagedrift report-figures`, then `cd report && tectonic report.tex`.
-- `figures/` and `report.pdf` are not in git: Fig 2 quotes raw records. The code holds only record ids and character spans; the text is read from the raw data at build time.
+- `report.pdf` (the compiled page) is committed; `figures/` is not. Fig 2 quotes raw records. The code holds only record ids and character spans; the text is read from the raw data at build time.
 - Labs without an icon file get a lettered badge.
