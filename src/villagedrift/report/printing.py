@@ -35,7 +35,7 @@ def results(root: Path, folder: str) -> dict:
 
 
 def panel_title(ax: plt.Axes, letter: str, title: str) -> None:
-    ax.set_title(f"{letter}  {title}", loc="left", fontsize=FONT + 1, weight="demibold", pad=4)
+    ax.set_title(f"{letter}  {title}", loc="left", fontsize=FONT + 1, weight="demibold", pad=8)
 
 
 def save(fig: plt.Figure, out_dir: Path, name: str) -> list[Path]:
