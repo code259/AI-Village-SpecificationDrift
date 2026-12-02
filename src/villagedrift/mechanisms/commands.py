@@ -22,6 +22,7 @@ from villagedrift.mechanisms import (
     finding_codes,
     generations,
     goal_features,
+    goal_specifics,
     goal_switch,
     handoffs,
     hidden,
@@ -63,6 +64,7 @@ ANALYSES: dict[str, tuple[str, Analysis]] = {
         "T06-goal-features",
         lambda con, root: goal_features.run(load_frame(con, root), root),
     ),
+    "goal-specifics": ("T11-goal-specifics", goal_specifics.run),
     "onset": ("T07-onset-in-run", onset.run),
     "drift-then-gaming": ("T08-drift-then-gaming", lambda con, root: drift_gaming.run(con)),
     "hidden": (
