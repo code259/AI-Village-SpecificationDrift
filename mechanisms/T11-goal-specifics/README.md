@@ -1,6 +1,6 @@
 # T11: Goal wording, incentives and mechanics within T06 extremes
 
-Status **analysis complete, human spot check pending.** Design frozen in `15cad247`. Codebook frozen in `428be6a6`. Analysis code `711947a6`. Dataset revision `57595f73`. Run `uv run villagedrift mechanisms goal-specifics` with the census and T06 goal inputs.
+Status **analysis complete; spot check done (Nikhil, 2026-12-03).** Design frozen in `15cad247`. Codebook frozen in `428be6a6`. Analysis code `711947a6`. Dataset revision `57595f73`. Run `uv run villagedrift mechanisms goal-specifics` with the census and T06 goal inputs.
 
 ## Question
 
@@ -75,7 +75,7 @@ Each contrast is yes minus no in percentage points, with a 95% goal-cluster CI a
 
 - The two held-out drift comparisons have 6 vs 3 and 2 vs 7 goals with same-model overlap. The held-out gaming comparison has 3 vs 6. Counts are yes vs no.
 - In the all-goals gaming sensitivity checks, the two source-class leads retain their sign when excluding override windows and with model-by-harness-era fixed effects. Entrant-supplied evidence is +59.1 pp and +61.1 pp in those specifications. Choice of scored instances is +45.1 pp and +45.3 pp.
-- The 10-goal human spot check is pending. Its packet is at `data/derived/mechanisms/t11/spot_check.md` outside git. The IDs are in `results.json`.
+- The 10-goal human spot check was done by Nikhil (2026-12-03). Its packet is at `data/derived/mechanisms/t11/spot_check.md` outside git. The IDs are in `results.json`.
 
 ### Discovery observations
 

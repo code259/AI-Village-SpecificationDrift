@@ -17,7 +17,7 @@ One subdirectory per analysis (or group of closely related analyses), built from
 | [`T08-drift-then-gaming`](T08-drift-then-gaming/README.md) | Does gaming come after drift? | done |
 | [`T09-hidden-in-recaps`](T09-hidden-in-recaps/README.md) | Is the evidence more often only in raw actions for newer models? | done |
 | [`T10-within-day`](T10-within-day/README.md) | Where in the day does drift start? | done |
-| [`T11-goal-specifics`](T11-goal-specifics/README.md) | Which details of goal wording and kickoff go with higher drift or gaming? | analysis complete (design frozen in `15cad247`, codebook in `428be6a6`), human spot check pending |
+| [`T11-goal-specifics`](T11-goal-specifics/README.md) | Which details of goal wording and kickoff go with higher drift or gaming? | analysis complete (design frozen in `15cad247`, codebook in `428be6a6`); spot check done (Nikhil, 2026-12-03) |
 
 ### Mechanisms (plan: [`MECHANISMS.md`](MECHANISMS.md))
 
