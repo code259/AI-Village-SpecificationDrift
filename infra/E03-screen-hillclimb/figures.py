@@ -1,6 +1,6 @@
 """E03 figures from results/: ablation, hill-climb curve, reliability diagrams.
 
-uv run --group figs python experiments/E03-screen-hillclimb/figures.py
+uv run --group figs python infra/E03-screen-hillclimb/figures.py
 """
 
 import argparse

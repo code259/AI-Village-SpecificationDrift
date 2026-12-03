@@ -1,6 +1,6 @@
-"""Evaluate one E03 round (logic in `villagedrift.screen.rounds`).
+"""Evaluate one E04 round (logic in `villagedrift.screen.rounds`).
 
-uv run python experiments/E03-screen-hillclimb/evaluate_round.py --round N --incumbent X \
+uv run python infra/E04-screen-state/evaluate_round.py --round N --incumbent X \
     --candidates Y Z \
     [--pairs A:B] [--baselines] [--name final] [--watch ids.txt]
 """

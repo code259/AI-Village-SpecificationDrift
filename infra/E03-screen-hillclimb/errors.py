@@ -1,6 +1,6 @@
 """E03-screen-hillclimb error reading (logic in `villagedrift.screen.errors`).
 
-uv run python experiments/E03-screen-hillclimb/errors.py <config> [--compare <config> ...]
+uv run python infra/E03-screen-hillclimb/errors.py <config> [--compare <config> ...]
 """
 
 from pathlib import Path

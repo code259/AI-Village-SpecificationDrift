@@ -200,7 +200,7 @@ def control_audit_cmd(root: Path, exp: Path, tier_name: str) -> None:
                      default=str))  # fmt: skip
 
 
-E09 = Path("experiments") / "E09-final-validation"
+E09 = Path("infra") / "E09-final-validation"
 APPROVAL_PACKET = Path("tools") / "census-approval" / "packet.html"  # raw excerpts: gitignored
 CENSUS_DB = Path("data") / "derived" / "census"
 

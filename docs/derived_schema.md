@@ -149,7 +149,7 @@ Inference rules (the data has no explicit record of these):
 
 ## Bundles
 
-`villagedrift.bundles` renders the text a screening model reads. `villagedrift bundle --village <v> --agent <id> --day YYYY-MM-DD [--days N]` prints the trajectory view, and `--session <id>` prints the session view. Every line is `[table:id] time text`, and every id resolves to exactly one record (tested). Bundles are built on demand and are not materialized. All budgets are in `BundleLimits`, and the pilot tunes them along with the batching unit. Measurements: `experiments/E01-bundle-size/`.
+`villagedrift.bundles` renders the text a screening model reads. `villagedrift bundle --village <v> --agent <id> --day YYYY-MM-DD [--days N]` prints the trajectory view, and `--session <id>` prints the session view. Every line is `[table:id] time text`, and every id resolves to exactly one record (tested). Bundles are built on demand and are not materialized. All budgets are in `BundleLimits`, and the pilot tunes them along with the batching unit. Measurements: `infra/E01-bundle-size/`.
 
 **Trajectory view sections**, in order:
 1. **Assigned spec:** each goal and kickoff in force during the window.
@@ -183,7 +183,7 @@ Inference rules (the data has no explicit record of these):
 - A first pass keeps each section's first and last item, and only a second pass removes them. The spec section is never cut.
 - The bundle header names every section that was cut and how many items it lost.
 
-## Census database (`villagedrift census --exp experiments/E07-census-run build-db`)
+## Census database (`villagedrift census --exp infra/E07-census-run build-db`)
 
 `data/derived/census/census.duckdb`, plus one Parquet file per table. A rebuild takes seconds and gives identical content. It is rebuilt from the committed E07 label files; code in `src/villagedrift/census/{database,trajectories}.py`. Every row carries `dataset_revision` and `code_sha`. Join keys: `unit_id` (= `<agent_id prefix>_<day>`), `agent_id`, `session_id` (= `sessions_enriched.session_id`), `finding_id`, `run_id`.
 

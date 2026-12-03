@@ -1,4 +1,4 @@
-"""E06 metrics, frozen in `experiments/E06-pipeline-calibration/README.md`: the re-check (B),
+"""E06 metrics, frozen in `infra/E06-pipeline-calibration/README.md`: the re-check (B),
 the Claude confirm arms (C, exploratory: stopped by usage limits), the exclusion checks (D),
 the end-to-end pipeline (H), and the 30-way scale wave and E07 projection (I).
 

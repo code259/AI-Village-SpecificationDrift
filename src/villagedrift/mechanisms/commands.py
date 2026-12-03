@@ -40,7 +40,7 @@ from villagedrift.mechanisms import (
 from villagedrift.mechanisms.frame import load_frame
 
 MECHANISMS = Path("mechanisms")
-TEST_RESULTS = Path("experiments") / "E09-final-validation" / "results" / "test.json"
+TEST_RESULTS = Path("infra") / "E09-final-validation" / "results" / "test.json"
 Analysis = Callable[[duckdb.DuckDBPyConnection, Path], tuple[dict, dict[str, Figure]]]
 
 

@@ -44,7 +44,7 @@ def test_batches_carry_header_and_land_in_the_experiment(paths):
     data = json.loads(batch.read_text())
     assert batch.parent == paths.exp / "batches" / "sol-low" / "r1"
     assert data["model"] == "gpt-6.2-sol"
-    assert data["output_dir"] == "experiments/E05-census-labeller/units/sol-low"
+    assert data["output_dir"] == "infra/E05-census-labeller/units/sol-low"
     assert {u["unit_id"] for u in data["units"]} == {CTX.unit_id, OTHER}
 
 

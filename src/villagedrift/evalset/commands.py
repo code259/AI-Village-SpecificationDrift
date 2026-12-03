@@ -289,7 +289,7 @@ def split_cmd(paths: Paths) -> None:
 
 
 def add_parser(sub: argparse._SubParsersAction) -> None:
-    ev = sub.add_parser("eval", help="eval-set steps (experiments/E02-eval-set)")
+    ev = sub.add_parser("eval", help="eval-set steps (infra/E02-eval-set)")
     ev.add_argument("--root", type=Path, default=Path.cwd(), help="repo root (default: cwd)")
     steps = ev.add_subparsers(dest="step", required=True)
     steps.add_parser("sample", help="draw the eval units")

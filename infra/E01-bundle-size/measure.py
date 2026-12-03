@@ -1,6 +1,6 @@
 """E01: render trajectory bundles for 60 seeded agent-days and record size by section.
 
-uv run python experiments/E01-bundle-size/measure.py <label> [--no-budget]
+uv run python infra/E01-bundle-size/measure.py <label> [--no-budget]
 Writes results/<label>.json next to this file.
 """
 

@@ -1,4 +1,4 @@
-"""E07 reports, with the criteria frozen in `experiments/E07-census-run/README.md`: the
+"""E07 reports, with the criteria frozen in `infra/E07-census-run/README.md`: the
 pilot gate, the controls, and the funnel. `villagedrift census report --part <part>` writes
 `<exp>/results/<part>.json`.
 

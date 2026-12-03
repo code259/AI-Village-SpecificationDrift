@@ -13,7 +13,7 @@ Status: running (C stopped; see Deviations)   ·   Date frozen: 2026-11-22   · 
 
   | tier / arm | kind | model | effort | brief | batch | units |
   |---|---|---|---|---|---|---|
-  | `sol` | label | `gpt-6.2-sol` (Codex) | `reasoningEffort` medium | c1 | 5 | dev: reused from `experiments/E05-census-labeller/units/sol-medium` (same model, effort, brief, guide); no new runs |
+  | `sol` | label | `gpt-6.2-sol` (Codex) | `reasoningEffort` medium | c1 | 5 | dev: reused from `infra/E05-census-labeller/units/sol-medium` (same model, effort, brief, guide); no new runs |
   | `recheck-astra` | label | `gpt-6.2-astra` (Codex) | `reasoningEffort` xhigh | c1 | 5 | Sol dev negatives with confidence ≤ 0.88 (B) |
   | `confirm-opus` | confirm | `claude-opus-5-5` (Claude) | `effort` medium (default) | k1 | 5 | confirm set (C) |
   | `confirm-sonnet` | confirm | `claude-sonnet-5-5` (Claude) | `effort` high (default) | k1 | 5 | confirm set (C) |
@@ -65,7 +65,7 @@ Status: running (C stopped; see Deviations)   ·   Date frozen: 2026-11-22   · 
   - **30-way wave:** 30 Sol medium runs of 5 dev units each (150 units, first in sha256("e06-scale30:" + unit_id) order), all started at once into the scratch arm `scale30`. Report starts, ends, infra and rate-limit outcomes, the median and spread of run minutes, and agent-minutes per unit against E05's 1.42 at 15 in flight. Descriptive only: Sol-vs-Sol agreement on the 150 units.
   - **Projection** for each E07 tier at 30 in flight: units = 5,750 new census units (6,000 minus the 250 reused dev labels) × the tier's dev referral rate; agent-hours = units × measured agent-minutes per unit / 60; wall clock = agent-hours / 30 (and at 15). Plus the two Sol controls at about 300 units each.
 - **Read by eye:** 10 confirm files (chosen arm) and 10 exclusion files, first in sha256("e06-read:" + unit_id) order; notes in Results.
-- **Integrity check per wave:** `census integrity --exp experiments/E06-pipeline-calibration`: git changes only under this experiment's output dirs; derived Parquet sizes and mtimes unchanged.
+- **Integrity check per wave:** `census integrity --exp infra/E06-pipeline-calibration`: git changes only under this experiment's output dirs; derived Parquet sizes and mtimes unchanged.
 
 ## Positive result → implications
 - Would see: the re-check lifts recall with a CI above 0; one Claude arm with confirm precision ≥ 0.9 and small recall loss; exclusion checks that remove confirm false positives without removing many true ones; zero leaks in control mode; 30 in flight without rate-limit stalls; an E07 projection under one night.

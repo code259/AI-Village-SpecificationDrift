@@ -31,7 +31,7 @@ def _oof_forward(exp: Path, name: str, dev, prob) -> dict[str, bool]:
 
 
 def main(exp: Path, seed: str) -> None:
-    """Command line for `experiments/<exp>/errors.py`."""
+    """Command line for `infra/<exp>/errors.py`."""
     p = argparse.ArgumentParser()
     p.add_argument("config")
     p.add_argument(

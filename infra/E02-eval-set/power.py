@@ -8,7 +8,7 @@ agent-days, signal lift) and each design scale it reports:
 - the 95% half-width of the weighted prevalence estimate.
 Both widths are inflated by a design effect for clustering (positives come in episodes).
 
-Run: uv run python experiments/E02-eval-set/power.py
+Run: uv run python infra/E02-eval-set/power.py
 """
 
 from __future__ import annotations
