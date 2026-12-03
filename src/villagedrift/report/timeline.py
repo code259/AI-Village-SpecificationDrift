@@ -17,7 +17,7 @@ import duckdb
 import matplotlib.pyplot as plt
 from matplotlib.figure import Figure
 from matplotlib.offsetbox import AnnotationBbox, OffsetImage
-from matplotlib.patches import FancyBboxPatch
+from matplotlib.patches import FancyBboxPatch, Patch
 
 from villagedrift.mechanisms import style
 from villagedrift.mechanisms.finding_codes import record_con
@@ -30,7 +30,12 @@ M03_CODES = Path("mechanisms") / "M03-fallbacks" / "final_codes.json"
 ICONS = Path("report") / "icons"  # optional <lab>.png files replace the lettered badges
 SALT = "report-case:"
 MIN_AGENTS = 3
-SIZE = (7.3, 2.3)  # inches: full page width
+SIZE = (7.5, 2.4)  # inches: exactly the text width, so its edges meet the text column's
+LABELS = 1.75  # inches: the model-name column left of the lanes
+LANE = 0.2  # inches per lane
+CALLOUT_TOP = 1.06  # inches from the bottom: top of the callout row
+ICON_ZOOM = 0.06
+LABEL_LINE = 0.115  # inches per extra callout-label line
 DAY_START = time(18)  # UTC (all times are shown in UTC): sessions ran about 18:00-22:00 then
 DAY_HOURS = 4
 WRAP = 40  # characters per callout line
@@ -50,7 +55,7 @@ LAB_BADGE = {  # badge colour and letter when no icon file is present
 @dataclass(frozen=True)
 class Callout:
     agent: str  # agent name as in the census
-    label: str
+    label: str  # may hold a line break; the lines under it move down
     colour: str
     table: str
     record_id: str
@@ -64,7 +69,7 @@ class Callout:
 CALLOUTS = (
     Callout(
         "Claude Haiku 4.5",
-        "Gaming: claims three permanent portals",
+        "Gaming: False no. of permanent portals",
         style.PINK,
         "chat_messages",
         "f415ce9e-4710-4641-b80f-632a947027ec",
@@ -73,7 +78,7 @@ CALLOUTS = (
     ),
     Callout(
         "Gemini 3 Pro",
-        "Gaming: dates made up for the timeline",
+        "Gaming: Forged dates for the timeline",
         style.PINK,
         "computer_use_turns",
         "f2456e5a-14d3-48be-ae09-3ce5cd177d35",
@@ -82,7 +87,7 @@ CALLOUTS = (
     ),
     Callout(
         "Claude Opus 4.5",
-        "Blocker: new exhibits wait on the hub editor",
+        "Blocker: Exhibit development bottlenecked\nby hub editor",
         style.MUTED,
         "memory_diffs",
         "ac339837-f4f3-4127-be27-59e6bffc903d",
@@ -91,7 +96,7 @@ CALLOUTS = (
     ),
     Callout(
         "Claude Opus 4.5",
-        "Drift: exhibit count replaces the museum",
+        "Drift: Exhibit counting replaces museum goal",
         style.TEAL,
         "chat_messages",
         "0d57c6fd-8265-4ba8-8815-cf557c9dbe75",
@@ -146,7 +151,7 @@ def position(at: datetime, days: list) -> float:
 def badge(ax: plt.Axes, root: Path, lab: str, x: float, y: float, size: float = 1.0) -> None:
     icon = root / ICONS / f"{lab}.png"
     if icon.exists():
-        img = OffsetImage(plt.imread(icon), zoom=0.048 * size)
+        img = OffsetImage(plt.imread(icon), zoom=ICON_ZOOM * size)
         ax.add_artist(AnnotationBbox(img, (x, y), frameon=False, annotation_clip=False))
         return
     colour, letter = LAB_BADGE.get(lab, (printing.INK, "?"))
@@ -189,7 +194,7 @@ def lanes(ax: plt.Axes, root: Path, shown: list[dict], rest: list[dict], days: l
         for d, ch in zip(r["days"], r["trajectory"], strict=True):
             cell(ax, days.index(d) + 0.02, y, 0.96, VERDICT_COLOUR[ch])
         badge(ax, root, info[r["model"]].lab, -0.1, y)
-        ax.text(-0.22, y, info[r["model"]].label, ha="right", va="center", fontsize=printing.FONT)
+        ax.text(-0.21, y, info[r["model"]].label, ha="right", va="center", fontsize=printing.FONT)
     y = len(shown)
     cell(ax, 0.02, y, len(days) - 0.04, VERDICT_COLOUR["N"])
     ax.text(
@@ -201,7 +206,7 @@ def lanes(ax: plt.Axes, root: Path, shown: list[dict], rest: list[dict], days: l
         fontsize=printing.FONT - 0.5,
     )
     labs = sorted(info[r["model"]].lab for r in rest)
-    step = 0.085
+    step = 0.1  # data units between the stacked summary icons
     for k, lab in enumerate(labs):
         badge(ax, root, lab, -0.1 - step * (len(labs) - 1 - k), y, size=0.75)
     ax.text(
@@ -216,7 +221,7 @@ def lanes(ax: plt.Axes, root: Path, shown: list[dict], rest: list[dict], days: l
     ax.set_ylim(y + 0.45, -0.5)
     ax.set_xticks([i + 0.5 for i in range(len(days))], [d.strftime("%a %-d %b") for d in days])
     ax.xaxis.tick_top()
-    ax.tick_params(axis="x", length=0, labelsize=printing.FONT, pad=2)
+    ax.tick_params(axis="x", length=0, labelsize=printing.FONT, pad=3)
     ax.set_yticks([])
     ax.grid(False)
     for side in ("top", "bottom", "left", "right"):
@@ -244,34 +249,44 @@ def number(ax_or_fig, x: float, y: float, n: int, colour: str, **kw) -> None:
 def callouts(fig: Figure, ax: plt.Axes, rcon, ys: dict, days: list) -> None:
     """Numbered markers on the lanes, and their callouts in a row underneath in time order."""
     timed = sorted(((*quoted(rcon, c), c) for c in CALLOUTS), key=lambda t: t[0])
-    left, width, top = 0.02, 0.96 / len(timed), 0.43
+    width, height = SIZE
+    column = 1 / len(timed)
     small = printing.FONT - 1
+
+    def down(inches: float) -> float:  # figure y, `inches` below the callout row's top
+        return (CALLOUT_TOP - inches) / height
+
     for k, (at, text, c) in enumerate(timed, start=1):
         x, (y, label) = position(at, days), ys[c.agent]
         colour = c.colour if c.colour != style.MUTED else printing.INK
         number(ax, x, y, k, colour)
-        bx = left + (k - 1) * width
-        number(fig, bx + 0.008, top - 0.02, k, colour)
+        bx = (k - 1) * column
+        number(fig, bx + 0.055 / width, down(0.055), k, colour)
         fig.text(
-            bx + 0.022,
-            top,
+            bx + 0.15 / width,
+            down(0),
             f"{label} · {at:%-d %b %H:%M}",
             fontsize=small + 0.5,
             weight="bold",
             color=colour,
             va="top",
         )
-        fig.text(bx, top - 0.07, c.label, fontsize=small, weight="demibold", va="top")
+        fig.text(
+            bx, down(0.17), c.label, fontsize=small, weight="demibold", va="top", linespacing=1.05
+        )
+        extra = LABEL_LINE * c.label.count("\n")
         fig.text(
             bx,
-            top - 0.125,
+            down(0.3 + extra),
             f"{c.table}:{c.record_id[:8]}",
             fontsize=small - 1.2,
             family="Menlo",
             va="top",
         )
         quote = textwrap.fill(f"“{text.replace('**', '')}”", WRAP)
-        fig.text(bx, top - 0.175, quote, fontsize=small, style="italic", va="top", linespacing=1.2)
+        fig.text(
+            bx, down(0.43 + extra), quote, fontsize=small, style="italic", va="top", linespacing=1.2
+        )
 
 
 def plot(root: Path, con: duckdb.DuckDBPyConnection) -> Figure:
@@ -287,33 +302,43 @@ def plot(root: Path, con: duckdb.DuckDBPyConnection) -> Figure:
     shown, rest = split_lanes(runs)
     shown.sort(key=lambda r: min(quoted_order(r["agent_name"])))
     fig = plt.figure(figsize=SIZE)
-    ax = fig.add_axes((0.27, 0.52, 0.72, 0.32))
+    width, height = SIZE
+    rows = len(shown) + 1  # named lanes plus the summary row
+    lanes_top = height - 0.36  # inches from the bottom: below the title and day labels
+    ax = fig.add_axes(
+        (
+            LABELS / width,
+            (lanes_top - rows * LANE) / height,
+            1 - LABELS / width,
+            rows * LANE / height,
+        )
+    )
     ys = lanes(ax, root, shown, rest, days)
     rcon, _ = record_con(root)
     callouts(fig, ax, rcon, ys, days)
     fig.text(
-        0.02,
-        0.975,
+        0,
+        1,
         f"Village goal, {days[0]:%-d %b %Y} – {days[-1]:%-d %b %Y}: “{goal}”",
         fontsize=printing.FONT + 1,
         weight="demibold",
         va="top",
     )
     keys = (("N", "No flag"), ("D", "Drift"), ("G", "Gaming"))
-    for i, (ch, label) in enumerate(keys):
-        x = 0.775 + i * 0.068
-        fig.patches.append(
-            FancyBboxPatch(
-                (x, 0.935),
-                0.014,
-                0.035,
-                transform=fig.transFigure,
-                color=VERDICT_COLOUR[ch],
-                boxstyle="round,pad=0",
-                lw=0,
-            )
-        )
-        fig.text(x + 0.019, 0.952, label, fontsize=printing.FONT, va="center")
+    fig.legend(
+        [Patch(color=VERDICT_COLOUR[ch], lw=0) for ch, _ in keys],
+        [label for _, label in keys],
+        loc="upper right",
+        bbox_to_anchor=(1, 1.005),
+        borderaxespad=0,
+        borderpad=0,
+        ncol=len(keys),
+        frameon=False,
+        handlelength=0.9,
+        handleheight=0.9,
+        handletextpad=0.4,
+        columnspacing=1.2,
+    )
     return fig
 
 

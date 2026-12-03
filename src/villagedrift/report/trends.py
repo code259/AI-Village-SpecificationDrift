@@ -19,7 +19,7 @@ from villagedrift.mechanisms.over_time import INDIVIDUAL_GOALS, SCAFFOLD_CHANGES
 from villagedrift.report import printing
 
 INK = printing.INK
-SIZE = (3.6, 6.3)  # inches: the right-hand column of the page
+SIZE = (3.6, 6.4)  # inches: the right-hand column of the page
 MARGIN = 0.015  # figure fraction: left edge of every panel title and row label
 KINDS = ("drift", "gaming")
 RUN_DAYS = 7  # village-goal run days plotted (day 8+ is pooled in T07)
@@ -48,21 +48,27 @@ ONSET_PARTS = (  # (M03 composition keys, label, colour): blocked onsets in drif
 class Panel:
     letter: str
     title: str
-    rect: tuple[float, float, float, float]  # left, bottom, width, height (figure fractions)
+    left: float  # figure fraction
+    width: float  # figure fraction
+    top: float  # inches below the figure's top edge
+    height: float  # inches
 
 
 WIDE, LABELLED = 0.13, 0.40  # axes left edge: panels with short tick labels / with row labels
+TITLE_GAP = 0.14  # inches between a panel's title and its axes
 PANELS = (
-    Panel("A", "Share of agent-days flagged, by month", (WIDE, 0.75, 0.85, 0.17)),
-    Panel("B", "Chance of a first flag, by day of the goal run", (WIDE, 0.535, 0.85, 0.12)),
-    Panel("C", "What came before the first drift in a goal run", (LABELLED, 0.335, 0.55, 0.10)),
-    Panel("D", "By kind of goal (number of goals), same model mix", (LABELLED, 0.04, 0.57, 0.20)),
+    Panel("A", "Percentage of agent days flagged by month", WIDE, 0.85, 0.5, 1.07),
+    Panel("B", "Chance of first flag (drift/gaming) by day of goal run", WIDE, 0.85, 2.17, 0.76),
+    Panel("C", "Precursor events to first drift", LABELLED, 0.55, 3.56, 0.63),
+    Panel("D", "Specification drift and gaming by goal type", LABELLED, 0.57, 4.79, 1.45),
 )
 
 
 def panel_axes(fig: Figure, p: Panel) -> plt.Axes:
-    ax = fig.add_axes(p.rect)
-    top = p.rect[1] + p.rect[3] + 0.022
+    height = SIZE[1]
+    bottom = 1 - (p.top + p.height) / height
+    ax = fig.add_axes((p.left, bottom, p.width, p.height / height))
+    top = 1 - (p.top - TITLE_GAP) / height
     fig.text(MARGIN, top, p.letter, fontsize=printing.FONT + 1.5, weight="bold", va="bottom")
     fig.text(
         MARGIN + 0.05, top, p.title, fontsize=printing.FONT + 1, weight="demibold", va="bottom"
@@ -198,6 +204,8 @@ def plot(t02: dict, t07: dict, m03: dict, t06: dict) -> Figure:
         ["Drift", "Gaming", "Harness change"],
         loc="upper left",
         bbox_to_anchor=(MARGIN - 0.01, 1.0),
+        borderaxespad=0,  # legend text starts at the figure's top edge (aligns with the page text)
+        borderpad=0,
         ncol=3,
         frameon=False,
         handlelength=1.5,
