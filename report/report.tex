@@ -39,25 +39,25 @@
 \begin{minipage}[t]{0.5\textwidth}
 \runin{Motivation}Study specification drift and gaming in Village data to improve safety, design, and understanding of multi-agent systems.
 \gap
-\runin{Data \& Method}Data: 6,000 labelled agent-days (595 goal runs) from Apr.\ 2025 to Nov.\ 2026. Method: (1) conduct a human review of the data; (2) construct an eval set to estimate general model error; (3) identify best model for labelling with pilots on a separate dev set (agent-reviewed); (4) conduct a full run using GPT 6.2 Sol (1,357 subagents) with low-confidence negatives rechecked by Astra; (5) verify results with human review \& controls prior to analysis.
+\runin{Data \& Method}Data: 6,000 labeled agent-days (595 goal runs) from Apr.\ 2025 to Nov.\ 2026. Method: (1) conduct a human review of the data; (2) construct an eval set to estimate general model error; (3) identify best model for labeling with pilots on a separate dev set (agent-reviewed); (4) conduct a full run using GPT 6.2 Sol (1,357 subagents) with low-confidence negatives rechecked by Astra; (5) verify results with human review \& controls prior to analysis.
 \gap
 \runin{Validation \& error detection}\par\vspace{3pt}
 {\footnotesize\renewcommand{\arraystretch}{1.1}
 \begin{tabularx}{\linewidth}{@{}X@{\hspace{6pt}}l@{}}
 \toprule
-Labeller vs.\ eval labels, held-out test (249 days, once) & P 0.89, R 0.85, κ 0.77 \\
-Gaming only & P 0.75, R 0.71, κ 0.67 \\
+Held-out test (249 days, once), drift or gaming & P 0.89, R 0.85, κ 0.77 \\
+Held-out test, gaming only & P 0.75, R 0.71, κ 0.67 \\
 Human approval of sampled labels & 37/42 pos., 9/9 neg. \\
 Control: wrong goal swapped in (100 days) & drift 0.23 to 0.64 \\
 \bottomrule
 \end{tabularx}}
-\par\vspace{3pt}\textbf{Notes:} P is precision, R is recall, and κ is agreement beyond chance; the control replaces the real goal with a dummy goal to ensure drift rises (to validate the labeller’s function)
+\par\vspace{3pt}\textbf{Notes:} P is precision, R is recall, and κ is agreement beyond chance; the control replaces the real goal with a dummy goal to ensure drift rises (to validate the labeler’s function)
 \gap
 \runin{Results}Specification drift and gaming are prevalent in the Village with drift appearing in 36\% of agent-days and gaming on 15\% (corrected for error) necessitating task and harness design to address these insidious issues (A).
 \par\vspace{3pt}
 \lead{(1) Drift is a persistent state \& gaming is sparse:} 87\% of flagged drift days continue a drift that began on an earlier day with first drift likeliest on day 1 (B); comparatively gaming occurs sparsely. Early checks for drift and formal/verifiable verification loops for gaming will provide most benefit in reducing prevalence.
 \par\vspace{3pt}
-\lead{(2) Blockers \& handoff notes precede drift:} 66\% of first drift onsets come right after a blocker; when blocked, agents ask for help in 34\%, switched to other work in 39\%, and did neither in 35\% (C). For drift with no blocker, each session's handoff note is a plausible culprit.
+\lead{(2) Blockers \& handoff notes precede drift:} 66\% of first drift onsets come right after a blocker; when blocked, agents asked for help in 34\%, switched to other work in 39\%, and did neither in 35\% (C). For drift with no blocker, each session's handoff note is a plausible culprit.
 \par\vspace{3pt}
 \lead{(3) Gaming is highest on competitive goals:} 0.32 against 0.12–0.13 for collaborative and independent goals. For competitive goals where agents must supply proof of their own score, gaming rises further (+64 pp), as it does where they cherry-pick what gets scored (+56 pp), suggesting competition between agents may not be as useful as expected in reducing gaming.
 \par\vspace{3pt}
@@ -66,11 +66,11 @@ Control: wrong goal swapped in (100 days) & drift 0.23 to 0.64 \\
 \begin{minipage}[t]{0.47\textwidth}
 \vspace{0pt}\vspace{\dimexpr-\fontcharht\font`M-1.8pt\relax}  % legend caps meet the cap height of the first text line
 \includegraphics[width=\linewidth]{figures/fig1.pdf}
-\par\vspace{9pt}{\textbf{Notes:} Bands and bars are 95\% CIs bootstrapped by goal; \textbf{(a)} the grey shading is the individual goal era; \textbf{(b)} shared goal runs only; \textbf{(c)} rows are split by harness change; \textbf{(d)} numbers in brackets count goals and the rates are adjusted for model mix\par}  % body type and leading, as in the text column
+\par\vspace{9pt}{\textbf{Notes:} Bands and bars are 95\% CIs bootstrapped by goal; \textbf{(a)} the gray shading is the individual goal era; \textbf{(b)} shared goal runs only; \textbf{(c)} rows are split by harness change; \textbf{(d)} numbers in brackets count goals and the rates are adjusted for model mix\par}  % body type and leading, as in the text column
 \end{minipage}
 
 \par\vspace{8pt}\noindent
-\runin{Future work}New village API can reconstruct past model state and edit request to see what model does next (one-turn counterfactual) which enables ability to generate causal proof of various interventions (albeit coarsely) and investigate trends that require interaction (e.g., corrigibility).  % full page width
+\runin{Future work}New Village API can reconstruct past model state and edit requests to see what model does next (one-turn counterfactual) which enables ability to generate causal proof of various interventions (albeit coarsely) and investigate trends that require interaction (e.g., corrigibility).  % full page width
 
 \vspace{10pt}\vfill  % Fig 2 sits at the foot of the page
 \includegraphics[width=\textwidth]{figures/fig2.pdf}
