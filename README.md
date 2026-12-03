@@ -52,4 +52,6 @@ uv run villagedrift report-figures && (cd report && tectonic report.tex)
 uv run pytest
 ```
 
+**In the delivery zip,** the per-unit label and batch files (`infra/*/units|batches|controls`, `labels/units|batches`; about 12,000 files) are packed into `label-cache.tar.xz` to keep the zip small. Run `tar -xJf label-cache.tar.xz` in this folder to put them back in place.
+
 The census labels were made by GPT-6.2 subagents, and the per-unit label files in `infra/` and `labels/` are the cache. The analyses and figures rebuild from them without new model calls. `infra/` was named `experiments/` while the work ran, so run logs, batch files and frozen prompts written then still show `experiments/` paths.
