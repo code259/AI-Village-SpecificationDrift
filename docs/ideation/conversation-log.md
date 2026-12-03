@@ -3,8 +3,8 @@
 A consolidated record of the planning discussion between Nikhil and Claude. It explains why the plan in `docs/PLAN.md` looks the way it does. Where the two disagree, `docs/PLAN.md` is authoritative.
 
 ## 1. Kickoff and framing
-- Claude read `context.md`, the grant page and the AI Digest job postings. The postings value rigorous analysis of village data, analysis tooling, and not over-deferring to coding agents.
-- The task is a 1-page human-written report plus a zip of the analysis, due **2026-12-03** (4 weeks after the acceptance email of 2026-11-05). It must pass Pangram as 100% human-written, so Claude never drafts report prose. The Essay Writer follow-up grant is only considered for "strong error detection and result validation".
+- Claude read the grant page and Nikhil's proposal.
+- The task is a 1-page human-written report plus a zip of the analysis, due **2026-12-03** (4 weeks after the acceptance email of 2026-11-05). The report is human-written, so Claude never drafts report prose. The Essay Writer follow-up grant is only considered for "strong error detection and result validation".
 - **Nikhil:** infrastructure is the bottleneck. Build robust, reusable tooling that turns village data into insights, aim for trends rather than cherry-picked examples, and show research skill inside the infrastructure work too (benchmarks, ablations).
 - **Claude:** agreed, but argued the hard part is the *validity of the measurement*, not parsing. A labelled eval set should come early, so it can be both the benchmark for the infrastructure and the validation of the results.
 
@@ -32,7 +32,7 @@ A consolidated record of the planning discussion between Nikhil and Claude. It e
   - This is a regime boundary that every analysis must respect.
 
 ## 5. First plan, and two rejected premises
-- Claude proposed a plan centred on the individual-goal era (2026-07-06 →), framed around the deadline. Nikhil pushed back: "zoom out", and remember the goals in `context.md`.
+- Claude proposed a plan centred on the individual-goal era (2026-07-06 →), framed around the deadline. Nikhil pushed back: "zoom out", and remember the goals of the proposal.
 - **Nikhil's reframe (adopted):** two steps.
   - **Step 1:** find instances of spec drift and gaming at scale. This is the parsing, LLM pipeline, evaluation and error-analysis work.
   - **Step 2 (deferred):** investigate mechanisms from those instances, i.e. circumstances, trends and design lessons, which ties back to the theory of change.

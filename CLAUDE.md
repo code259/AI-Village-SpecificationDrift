@@ -6,7 +6,7 @@ The aim is trends that can be shown to be correct, plus reusable infrastructure.
 
 ## Hard rules
 
-- **The report is human-written.** Claude never drafts prose for the report or the essay. It may produce figures, tables, numbers, fact lists and critique. Payment depends on the report passing Pangram as 100% human-written.
+- **The report is human-written.** Claude never drafts prose for the report or the essay. It may produce figures, tables, numbers, fact lists and critique.
 - **Every claim traces to raw record IDs.** Each finding, quote and number must resolve to a dataset record (table + id) through code. Quotes are checked automatically against the raw data.
 - **No cherry-picking.** Case studies illustrate measured trends and are chosen by a stated sampling procedure, which is written down before choosing.
 - **Respect the dataset terms.** The data is for research use only: no training on it, no re-identifying people, cite AI Digest / AI Village. Raw data is never committed and never goes in the delivery zip. The zip ships code plus derived outputs.
