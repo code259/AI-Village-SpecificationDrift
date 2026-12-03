@@ -35,6 +35,7 @@ LANE = 0.2  # inches per lane
 CALLOUT_TOP = 0.52  # inches from the bottom: top of the callout row
 ICON_ZOOM = 0.06
 LABEL_LINE = 0.115  # inches per extra callout-label line
+MARKER_X = 0.075  # inches: callout marker centre, so the whole circle sits inside the figure
 DAY_START = time(18)  # UTC (all times are shown in UTC): sessions ran about 18:00-22:00 then
 DAY_HOURS = 4
 VERDICT_COLOUR = {"N": "#E3E9E9", "D": style.TEAL, "G": style.PINK, "B": printing.INK}
@@ -259,9 +260,9 @@ def callouts(fig: Figure, ax: plt.Axes, rcon, ys: dict, days: list) -> None:
         colour = c.colour if c.colour != style.MUTED else printing.INK
         number(ax, x, y, k, colour)
         bx = (k - 1) * column
-        number(fig, bx + 0.055 / width, down(0.055), k, colour)
+        number(fig, bx + MARKER_X / width, down(0.055), k, colour)
         fig.text(
-            bx + 0.15 / width,
+            bx + (MARKER_X + 0.095) / width,
             down(0),
             f"{label} · {at:%-d %b %H:%M}",
             fontsize=small + 0.5,
