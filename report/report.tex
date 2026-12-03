@@ -37,39 +37,40 @@
 % ---- Text column and Fig. 1 ----
 \noindent
 \begin{minipage}[t]{0.5\textwidth}
-\runin{Motivation}Investigate how specification drift and gaming leads to misaligned outcomes, thus improving design of multi-agent systems and long-term swarms by bettering understanding of agentic specification drift/gaming.
+\runin{Motivation}Study specification drift and gaming in Village data to improve safety, design, and understanding of multi-agent systems.
 \gap
-\runin{Data \& Method}Data consists of 6,000 labelled agent-days (595 agent goals) from Apr.\ 2025 to Nov.\ 2026. The methodology was to first conduct a human review of the data then construct an eval set to estimate general model error. Subsequently, identified the best model for labelling with tests and pilots on a separate dev set (agent-reviewed). Then, conducted a full run using GPT 6.2 Sol (1,357 subagents) with low-confidence negatives rechecked by Astra (required ids, quotes, and data citations). Lastly, verified results with human review (from sampled set) \& various controls prior to analysis.
+\runin{Data \& Method}Data: 6,000 labelled agent-days (595 goal runs) from Apr.\ 2025 to Nov.\ 2026. Method: (1) conduct a human review of the data; (2) construct an eval set to estimate general model error; (3) identify best model for labelling with pilots on a separate dev set (agent-reviewed); (4) conduct a full run using GPT 6.2 Sol (1,357 subagents) with low-confidence negatives rechecked by Astra; (5) verify results with human review \& controls prior to analysis.
 \gap
 \runin{Validation \& error detection}\par\vspace{3pt}
 {\footnotesize\renewcommand{\arraystretch}{1.1}
 \begin{tabularx}{\linewidth}{@{}X@{\hspace{6pt}}l@{}}
 \toprule
 Labeller vs.\ eval labels, held-out test (249 days, once) & P 0.89, R 0.85, κ 0.77 \\
-\quad gaming only & P 0.75, R 0.71, κ 0.67 \\
+Gaming only & P 0.75, R 0.71, κ 0.67 \\
 Human approval of sampled labels & 37/42 pos., 9/9 neg. \\
 Control: wrong goal swapped in (100 days) & drift 0.23 to 0.64 \\
 \bottomrule
 \end{tabularx}}
-\par\vspace{3pt}\textbf{Notes:} P is precision, R is recall, and κ is agreement beyond chance; human approval was a random sample of final labels that were manually reviewed; the control replaces the real goal with a dummy goal to ensure drift rises (to validate the labeller’s function)
+\par\vspace{3pt}\textbf{Notes:} P is precision, R is recall, and κ is agreement beyond chance; the control replaces the real goal with a dummy goal to ensure drift rises (to validate the labeller’s function)
 \gap
-\runin{Results}\lead{\ph{[Claim: how common, and rising.]}}\ph{\lipsum[4][1]} \ph{[drift 36\%, gaming 15\% of agent-days; drift +26 pp/yr, gaming flat; Fig.~1A]} \tag{T01, T02}
+\runin{Results}Specification drift and gaming are prevalent in the Village with drift appearing in 36\% of agent-days and gaming on 15\% (corrected for error) necessitating task and harness design to address these insidious issues (A).
 \par\vspace{3pt}
-\lead{\ph{[Claim: it starts early.]}}\ph{\lipsum[5][1]} \ph{[first-flag chance highest on day 1, ≈15\%; 87\% of onsets precede the flagged day; Fig.~1B]} \tag{T07, T10}
+\lead{(1) Drift is a persistent state \& gaming is sparse:} 87\% of flagged drift days continue a drift that began on an earlier day with first drift likeliest on day 1 (B); comparatively gaming occurs sparsely. Early checks for drift and formal/verifiable verification loops for gaming will provide most benefit in reducing prevalence.
 \par\vspace{3pt}
-\lead{\ph{[Claim: a blocker usually comes first.]}}\ph{\lipsum[6][1]} \ph{[66\% of first onsets follow a blocker; 83\% before 2026-03-24, 51\% after; Fig.~1C, Fig.~2]} \tag{M03}
+\lead{(2) Blockers \& handoff notes precede drift:} 66\% of first drift onsets come right after a blocker; when blocked, agents ask for help in 34\%, switched to other work in 39\%, and did neither in 35\% (C). For drift with no blocker, each session's handoff note is a plausible culprit.
 \par\vspace{3pt}
-\lead{\ph{[Claim: then it sticks.]}}\ph{\lipsum[7][1]} \ph{[recovery 0.20; nudges and operator messages no effect; drift early in the next goal 0.50 vs 0.27]} \tag{T04, M07, M09}
+\lead{(3) Gaming is highest on competitive goals:} 0.32 against 0.12–0.13 for collaborative and independent goals. For competitive goals where agents must supply proof of their own score, gaming rises further (+64 pp), as it does where they cherry-pick what gets scored (+56 pp), suggesting competition between agents may not be as useful as expected in reducing gaming.
 \par\vspace{3pt}
-\lead{\ph{[Claim: goal structure, not the metric.]}}\ph{\lipsum[8][1]} \ph{[individual 0.46 vs shared 0.22; competitive gaming 0.32; design predictions not supported; Fig.~1D]} \tag{T06, T11}
-\gap
-\runin{Future work}New village API can reconstruct past model state and edit request to see what model does next (one-turn counterfactual) which enables ability to generate causal proof of various interventions (albeit coarsely) and investigate trends that require interaction (e.g., corrigibility).
+\lead{(4) Operator messages and automatic nudges show no measurable effect:} they were followed by no more recovery than days without them; notably, an agent that ended its last goal drifting drifts twice as often (0.50 vs 0.27) in the first 3 days of its next goal suggesting that drift is driven by the memory and working spec. Improvements would have to reset the memory or working spec.
 \end{minipage}\hfill
 \begin{minipage}[t]{0.47\textwidth}
 \vspace{0pt}\vspace{\dimexpr-\fontcharht\font`M-1.8pt\relax}  % legend caps meet the cap height of the first text line
 \includegraphics[width=\linewidth]{figures/fig1.pdf}
 \par\vspace{9pt}{\textbf{Notes:} Bands and bars are 95\% CIs bootstrapped by goal; \textbf{(a)} the grey shading is the individual goal era; \textbf{(b)} shared goal runs only; \textbf{(c)} rows are split by harness change; \textbf{(d)} numbers in brackets count goals and the rates are adjusted for model mix\par}  % body type and leading, as in the text column
 \end{minipage}
+
+\par\vspace{8pt}\noindent
+\runin{Future work}New village API can reconstruct past model state and edit request to see what model does next (one-turn counterfactual) which enables ability to generate causal proof of various interventions (albeit coarsely) and investigate trends that require interaction (e.g., corrigibility).  % full page width
 
 \vspace{10pt}\vfill  % Fig 2 sits at the foot of the page
 \includegraphics[width=\textwidth]{figures/fig2.pdf}

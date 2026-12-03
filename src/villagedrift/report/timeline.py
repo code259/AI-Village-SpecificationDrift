@@ -1,13 +1,12 @@
 """Fig 2: one goal's timeline. The goal comes from the frozen rule in `report/README.md`; every
-agent on it gets a lane coloured by its daily census verdict, and callouts quote the records
-behind the selected agent's blocker and drift onset and the goal's gaming findings. Each quote
-is checked against the raw record before it is drawn."""
+agent on it gets a lane coloured by its daily census verdict, and callouts cite the records
+behind the selected agent's blocker and drift onset and the goal's gaming findings. Each cited
+span is checked against the raw record before the callout is drawn."""
 
 from __future__ import annotations
 
 import hashlib
 import json
-import textwrap
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, time
@@ -30,15 +29,14 @@ M03_CODES = Path("mechanisms") / "M03-fallbacks" / "final_codes.json"
 ICONS = Path("report") / "icons"  # optional <lab>.png files replace the lettered badges
 SALT = "report-case:"
 MIN_AGENTS = 3
-SIZE = (7.5, 2.4)  # inches: exactly the text width, so its edges meet the text column's
+SIZE = (7.5, 1.86)  # inches: exactly the text width, so its edges meet the text column's
 LABELS = 1.75  # inches: the model-name column left of the lanes
 LANE = 0.2  # inches per lane
-CALLOUT_TOP = 1.06  # inches from the bottom: top of the callout row
+CALLOUT_TOP = 0.52  # inches from the bottom: top of the callout row
 ICON_ZOOM = 0.06
 LABEL_LINE = 0.115  # inches per extra callout-label line
 DAY_START = time(18)  # UTC (all times are shown in UTC): sessions ran about 18:00-22:00 then
 DAY_HOURS = 4
-WRAP = 40  # characters per callout line
 VERDICT_COLOUR = {"N": "#E3E9E9", "D": style.TEAL, "G": style.PINK, "B": printing.INK}
 LAB_BADGE = {  # badge colour and letter when no icon file is present
     "Anthropic": ("#D97757", "A"),
@@ -248,7 +246,7 @@ def number(ax_or_fig, x: float, y: float, n: int, colour: str, **kw) -> None:
 
 def callouts(fig: Figure, ax: plt.Axes, rcon, ys: dict, days: list) -> None:
     """Numbered markers on the lanes, and their callouts in a row underneath in time order."""
-    timed = sorted(((*quoted(rcon, c), c) for c in CALLOUTS), key=lambda t: t[0])
+    timed = sorted(((quoted(rcon, c)[0], c) for c in CALLOUTS), key=lambda t: t[0])
     width, height = SIZE
     column = 1 / len(timed)
     small = printing.FONT - 1
@@ -256,7 +254,7 @@ def callouts(fig: Figure, ax: plt.Axes, rcon, ys: dict, days: list) -> None:
     def down(inches: float) -> float:  # figure y, `inches` below the callout row's top
         return (CALLOUT_TOP - inches) / height
 
-    for k, (at, text, c) in enumerate(timed, start=1):
+    for k, (at, c) in enumerate(timed, start=1):
         x, (y, label) = position(at, days), ys[c.agent]
         colour = c.colour if c.colour != style.MUTED else printing.INK
         number(ax, x, y, k, colour)
@@ -282,10 +280,6 @@ def callouts(fig: Figure, ax: plt.Axes, rcon, ys: dict, days: list) -> None:
             fontsize=small - 1.2,
             family="Menlo",
             va="top",
-        )
-        quote = textwrap.fill(f"“{text.replace('**', '')}”", WRAP)
-        fig.text(
-            bx, down(0.43 + extra), quote, fontsize=small, style="italic", va="top", linespacing=1.2
         )
 
 
