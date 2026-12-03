@@ -1,4 +1,4 @@
-"""E05 metrics, frozen in `experiments/E05-census-labeller/README.md`: each arm's labels
+"""E05 metrics, frozen in `infra/E05-census-labeller/README.md`: each arm's labels
 against the E02 xhigh dev labels, gate vs no gate, timing, and the decision rules.
 
 Weighted by the E02 weights (1 / pi) over the non-seed dev units; seed units are counted
@@ -36,7 +36,7 @@ LATE_FROM = 13  # 1-based labelling position from which a b25 unit counts as lat
 KAPPA_FLOOR = 0.6  # E02's acceptance bar for labels
 MAX_FIRST_FAIL = 0.10
 MAX_FAIL_CLOSED = 0.02
-SCREEN_SCORES = Path("experiments/E03-screen-hillclimb/scores/F-final-s1.jsonl")
+SCREEN_SCORES = Path("infra/E03-screen-hillclimb/scores/F-final-s1.jsonl")
 E02_BATCHES = Path("labels/batches/v2-main")
 E02_LABELS = Path("labels/units/v2/main")
 DISAGREE_SALT = "e05-disagree"

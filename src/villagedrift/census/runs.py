@@ -1,6 +1,6 @@
 """E05 census-labeller runs: arms, batch files, the run log, timing and integrity checks.
 
-An arm's label files live at `experiments/E05-census-labeller/units/<arm>/`. The E02
+An arm's label files live at `infra/E05-census-labeller/units/<arm>/`. The E02
 bookkeeping (batches, quarantine, retry, fail-closed) runs unchanged on that directory
 through `ExperimentPaths`.
 """
@@ -16,7 +16,7 @@ from pathlib import Path
 from villagedrift.evalset.labelling import read_jsonl
 from villagedrift.evalset.store import Paths, write_json
 
-EXPERIMENT = Path("experiments/E05-census-labeller")
+EXPERIMENT = Path("infra/E05-census-labeller")
 BRIEF = "c1"
 BRIEF_FILE = "labels/prompts/census_brief_c1.md"
 BIG_BATCH = 25  # the batch-size arm, run on the chosen config

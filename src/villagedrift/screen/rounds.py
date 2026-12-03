@@ -56,7 +56,7 @@ def log_rows(exp: Path, args, reports: dict, deltas: dict, kept: str | None) -> 
 
 
 def main(exp: Path) -> None:
-    """Command line for `experiments/<exp>/evaluate_round.py`."""
+    """Command line for `infra/<exp>/evaluate_round.py`."""
     p = argparse.ArgumentParser()
     p.add_argument("--round", type=int, required=True)
     p.add_argument("--incumbent", required=True)

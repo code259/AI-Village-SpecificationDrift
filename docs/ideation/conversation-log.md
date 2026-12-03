@@ -10,7 +10,7 @@ A consolidated record of the planning discussion between Nikhil and Claude. It e
 
 ## 2. Standards
 - Nikhil asked for high engineering and research standards, and in particular ED docs before experiments, modelled on his "Perplexity Baseline" ED: setup → positive-result implications → negative-result implications → results → interp.
-- This produced `CLAUDE.md` (hard rules, research and engineering standards) and `experiments/TEMPLATE.md`. Sections 1–4 of an ED are frozen before running, and changes go under Deviations.
+- This produced `CLAUDE.md` (hard rules, research and engineering standards) and `infra/TEMPLATE.md`. Sections 1–4 of an ED are frozen before running, and changes go under Deviations.
 
 ## 3. Data access and ingest
 - The dataset is gated on Hugging Face (`aidigestorg/ai-village`). Access was granted. The saved HF token on the machine had expired and was replaced.

@@ -9,7 +9,7 @@ Status: **done 2026-11-29**. Setup and Confounds frozen in commit `932c957e`, be
 - **Data:** every agent-day in the census frame (`agent_days`, n = 6,000, 2025-04-02 to 2026-11-06), with its final verdict (Sol, replaced by a positive Astra re-check). Findings from `findings`.
 - **Kinds:** `either` = drift, gaming or both; `drift` = drift or both; `gaming` = gaming or both. `cant_tell` (11 days) counts as not flagged.
 - **Census rate:** flagged days / 6,000. The census covers the whole frame, so this rate has no sampling error for the frame itself. Its error is measurement error.
-- **Corrected rate:** census rate × precision / recall, with the E09 test-split precision and recall of that kind (`experiments/E09-final-validation/results/test.json`; weighted to the frame; the sealed labels are not read again).
+- **Corrected rate:** census rate × precision / recall, with the E09 test-split precision and recall of that kind (`infra/E09-final-validation/results/test.json`; weighted to the frame; the sealed labels are not read again).
   - Why: the flagged days are true positives (share = precision) plus false positives; true positives are a share recall of all true cases. So true rate = flagged × precision / recall.
   - **Measurement CI:** 100,000 Monte Carlo draws of precision and recall from beta distributions matched to each E09 estimate and its 95% bootstrap CI, drawn independently. Precision and recall share true positives, so they correlate positively; drawing them independently overstates the variance of their ratio (conservative).
   - Assumes the test-split error rates hold across the frame. Test units were drawn from the same frame with known weights, so this holds on average, not necessarily within every era or model (checked in T00).

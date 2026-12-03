@@ -26,7 +26,7 @@ from villagedrift.mechanisms.frame import FLAG_KINDS, Frame, codes, lineages
 
 DERIVED = Path("data") / "derived" / "main-village"
 READS_OUT = Path("data") / "derived" / "mechanisms" / "t00_rest_reads.json"  # raw text: not in git
-E09 = Path("experiments") / "E09-final-validation"
+E09 = Path("infra") / "E09-final-validation"
 WINDOWS = {  # CHANGELOG override windows, inclusive PT days
     "charity overrides": (date(2026, 3, 31), date(2026, 4, 27)),
     "leader room": (date(2026, 5, 26), date(2026, 6, 7)),

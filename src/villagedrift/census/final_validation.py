@@ -1,4 +1,4 @@
-"""E09 (`experiments/E09-final-validation`): the one-time test scoring, the human approval
+"""E09 (`infra/E09-final-validation`): the one-time test scoring, the human approval
 sample and packet, and the computed parts of the failing-control reads. The design is frozen
 in the ED doc; this module only implements it."""
 
@@ -182,7 +182,7 @@ final negatives), sampled by a fixed hash order stratified by era (E09 ED doc).<
 reject or unsure. For positives, also answer the <b>onset check</b>: is the marked onset
 record and session where the divergence starts? Add a note for any reject, unsure or "no".
 Choices are kept in this browser. When done, click <b>Download approvals.json</b> and save it
-as <code>experiments/E09-final-validation/approvals.json</code>.</p>"""
+as <code>infra/E09-final-validation/approvals.json</code>.</p>"""
 
 
 def approval_page(sections: list[str], sample: list[dict], packet_id: str) -> str:

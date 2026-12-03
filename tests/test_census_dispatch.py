@@ -15,7 +15,7 @@ from villagedrift.census.database import Build, decisions
 from villagedrift.census.units import derive_units, frame_units
 from villagedrift.evalset.labelling import MAX_ATTEMPTS
 
-EXP = Path("experiments/EXX-test")
+EXP = Path("infra/EXX-test")
 T0 = datetime(2026, 11, 23, 3, 0, tzinfo=UTC)
 AGENT = "0000000a-agent"
 UNITS = [f"0000000a_2026-03-{day:02d}" for day in range(1, 13)]
@@ -163,7 +163,7 @@ def test_paused_tier_starts_nothing(ctx):
 
 
 def test_reused_labels_count_as_done_and_status_reports_them(tmp_path):
-    reuse = "experiments/E05/units/sol"
+    reuse = "infra/E05/units/sol"
     root = _root(tmp_path, {"t": _tier(reuse=[reuse])})
     (root / reuse).mkdir(parents=True)
     for uid in UNITS[:4]:

@@ -9,7 +9,7 @@ Status: done   ·   Date frozen: 2026-11-23   ·   Data rev: 57595f73   ·   Cod
 - **Why:**
   - 205 of 226 positive E02 labels cite a `computer_use_turns` record as behaviour, claim or contradiction, and the trajectory bundle carries no turn text (PLAN §6).
   - E03's misses were mostly gaming that rests on turns, on earlier operator rules, or on the agent's earlier tally.
-- **Data, metric, folds, clusters, weights, baselines, canary and keep rule: identical to E03** (`experiments/E03-screen-hillclimb/README.md`).
+- **Data, metric, folds, clusters, weights, baselines, canary and keep rule: identical to E03** (`infra/E03-screen-hillclimb/README.md`).
   - Dev only (250 units; 235 weighted, 15 seed units reported apart). Test stays sealed.
   - **Primary:** out-of-fold weighted recall on positives at forwarding rate 0.60, from 5 folds grouped by E02 split group. Those groups are unions of agent × spec_key, so no agent × spec_key cluster is ever split across folds or bootstrap draws.
   - **Keep rule:** paired cluster-bootstrap P(Δ > 0) ≥ 0.95 (2,000 reps) against the incumbent. If several candidates pass, the largest Δ is kept.

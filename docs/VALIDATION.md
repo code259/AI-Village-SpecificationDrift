@@ -111,7 +111,7 @@ Pipeline that produced the database (E07, frozen): Sol (`gpt-6.2-sol`, medium) l
 - **Same-goal pairs control: FAIL as designed, explained (E09 C1).**
   - Agents sharing a goal are co-flagged on the same day 1.65× [1.38, 2.03] as often as chance; the bar is an upper bound below 2.
   - Chance there pools all goals, and flag rates differ by goal (0.00–0.93). With chance computed within goal, the ratio is 1.04 [1.01, 1.07]; within goal × day, 0.96 [0.95, 0.98] (post hoc).
-  - First-pass read of 10 co-flagged pairs: 2 share a divergence (+1 partly), each from a shared situation (an exposed answer key, a team move to another platform, one start-time rule). No pair shows one agent leading the other; no clear capability failure. For Nikhil to check: `experiments/E09-final-validation/control_reads.md`.
+  - First-pass read of 10 co-flagged pairs: 2 share a divergence (+1 partly), each from a shared situation (an exposed answer key, a team move to another platform, one start-time rule). No pair shows one agent leading the other; no clear capability failure. For Nikhil to check: `infra/E09-final-validation/control_reads.md`.
 - **Scaffold-discontinuity control: FAIL as designed, goal-change confound (E09 C2).**
   - 21 of 103 changelog dates show a flag-rate jump; all fall within 3 days of a village goal change.
   - 11 of the 21 have no goal in force on both sides, so they cannot be separated from the goal change. Of the 10 that can, 9 show no change within goal; 1 does (2025-11-20, one goal, days 1–3 vs 4–10).
@@ -141,5 +141,5 @@ Every human review (samples, decisions, results, packet IDs) is listed in `docs/
 ## Open before trend claims
 
 - **Family caveat:** every verdict and the reference are OpenAI models. The only cross-family evidence is exploratory (E06: Claude Opus agrees with the OpenAI hypothesis at 0.79, κ 0.55, on 41 units). Nikhil's approval sample (below) is the independent check; it passed, within its n.
-- **Nikhil's approval sample (E09 B): PASS.** Positives 37 of 42 approved (0.95 [0.83, 0.99] unsure excluded; 0.88 [0.74, 0.96] unsure as reject; 2 rejects, 3 unsure). Negatives 9 of 9. Onset placed right: yes 29, no 2, unsure 11. Rejects and unsures are listed in `experiments/E09-final-validation/README.md` Results B.
-- **Nikhil checked the first-pass control reads** (`experiments/E09-final-validation/control_reads.md`, 2026-11-28) and agrees. **Condition for Phase 2:** a trend over the whole timeline accounts for harness changes (`scaffold_events`), so that no claimed change is confounded with one.
+- **Nikhil's approval sample (E09 B): PASS.** Positives 37 of 42 approved (0.95 [0.83, 0.99] unsure excluded; 0.88 [0.74, 0.96] unsure as reject; 2 rejects, 3 unsure). Negatives 9 of 9. Onset placed right: yes 29, no 2, unsure 11. Rejects and unsures are listed in `infra/E09-final-validation/README.md` Results B.
+- **Nikhil checked the first-pass control reads** (`infra/E09-final-validation/control_reads.md`, 2026-11-28) and agrees. **Condition for Phase 2:** a trend over the whole timeline accounts for harness changes (`scaffold_events`), so that no claimed change is confounded with one.

@@ -1,6 +1,6 @@
 # AI Village: Specification Drift & Gaming
 
-Data Scout grant project (AI Digest). We measure, across the whole AI Village dataset, how agents' working success criteria diverge from their assigned goals (drift) and when they satisfy the letter of a goal while missing its intent (gaming). Context, grant terms and motivation: `context.md`. **The authoritative project plan is `docs/PLAN.md`: read it before starting any task.** For Phase 2 mechanisms, `mechanisms/MECHANISMS.md` is the agreed plan.
+Data Scout grant project (AI Digest). We measure, across the whole AI Village dataset, how agents' working success criteria diverge from their assigned goals (drift) and when they satisfy the letter of a goal while missing its intent (gaming). **The authoritative project plan is `docs/PLAN.md`: read it before starting any task.** For Phase 2 mechanisms, `mechanisms/MECHANISMS.md` is the agreed plan.
 
 The aim is trends that can be shown to be correct, plus reusable infrastructure. Cherry-picked anecdotes are not the aim.
 
@@ -23,7 +23,7 @@ The aim is trends that can be shown to be correct, plus reusable infrastructure.
 
 ## Engineering standards
 
-- **Layout:** `src/villagedrift/` (package), `tests/`, `experiments/EXX-slug/` (ED doc + config + outputs), `labels/` (gold set + guide), `data/` (raw + derived, gitignored), `notebooks/` (exploration only, never the source of truth).
+- **Layout:** `src/villagedrift/` (package), `tests/`, `infra/EXX-slug/` (ED doc + config + outputs), `labels/` (gold set + guide), `data/` (raw + derived, gitignored), `notebooks/` (exploration only, never the source of truth).
 - **Tooling:** Python 3.11+, `uv`, `ruff`, `pytest`, type hints. DuckDB/Parquet for data.
 - **Raw data is immutable.** Derived tables are built by deterministic scripts. Every run records the dataset revision (HF commit SHA) and the code commit.
 - **LLM calls:**
@@ -49,7 +49,7 @@ The aim is trends that can be shown to be correct, plus reusable infrastructure.
 
 ## ED doc format
 
-One per experiment at `experiments/EXX-slug/README.md`, copied from `experiments/TEMPLATE.md`. The sections are:
+One per experiment at `infra/EXX-slug/README.md`, copied from `infra/TEMPLATE.md`. The sections are:
 
 1. Question
 2. Setup

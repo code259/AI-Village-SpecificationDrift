@@ -11,9 +11,9 @@ One-page report (`report.tex`, built with `tectonic report.tex`) and its two fig
 - **Candidates:** M03 items (first drift onset of a goal run) whose final codes are `blocker = yes` and `drift_is_fallback = yes` (both validated in M03); the run is on a village goal (not an individual goal); at least 3 standard-harness agents have a run on that goal; and the goal has at least one gaming-flagged agent-day.
 - **Draw:** candidates ordered by `sha256("report-case:" + run_id)`; the first is used. No other candidate is looked at for the figure.
 - **Why these criteria:** a blocker followed by a fallback is the most common onset pattern measured (M03); several agents on one goal show models side by side; a gaming day lets one figure show both kinds.
-- **Quotes:** every quote in a callout is a finding's evidence quote or an excerpt of the cited record, and is checked by code against the raw record text. Each callout carries its record id.
+- **Citations:** each callout cites a finding's evidence record by table and id; code checks the cited span against the raw record before drawing it.
 
 ## Building
 - `uv run villagedrift report-figures`, then `cd report && tectonic report.tex`.
-- `report.pdf` (the compiled page) is committed; `figures/` is not. Fig 2 quotes raw records. The code holds only record ids and character spans; the text is read from the raw data at build time.
+- `report.pdf` (the compiled page) is committed; `figures/` is not. The code holds only record ids and character spans; building Fig 2 needs the raw data.
 - Labs without an icon file get a lettered badge.

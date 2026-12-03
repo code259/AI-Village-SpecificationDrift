@@ -9,10 +9,10 @@ Status: done   ·   Date frozen: 2026-11-22   ·   Data rev: 57595f73   ·   Cod
 ## Setup
 - **Data:** the 250 dev units (235 weighted by the E02 weights 1/π, 117 clusters; the 15 seed units reported apart). Test stays sealed. Reference labels: the E02 GPT-6.2 Astra xhigh labels (`load_labels(paths, "dev")`), never edited.
 - **Procedure: E02's, unchanged except where noted.**
-  - Brief `labels/prompts/census_brief_c1.md` = brief v2 with three changes: the model ID comes from the batch file, outputs go to `experiments/E05-census-labeller/units/<arm>/`, and the brief lists the files a labeller may read (no other label files, no `experiments/`).
+  - Brief `labels/prompts/census_brief_c1.md` = brief v2 with three changes: the model ID comes from the batch file, outputs go to `infra/E05-census-labeller/units/<arm>/`, and the brief lists the files a labeller may read (no other label files, no `infra/`).
   - Guide g2, schema `label-v1.json`, read-only `villagedrift bundle --max-tokens 0`, `record` and `query`, self-check with `villagedrift eval check --brief c1`. One label file per unit.
   - Verifier: `villagedrift eval verify`'s checks (schema, consistency, quotes and IDs against raw records). A failing file is quarantined and the unit retried once with its errors; a second failure makes the final label a code-written `cant_tell` (`fail_closed`), counted as not positive.
-  - Integrity check per wave: `git status` shows changes only under `experiments/E05-census-labeller/units/`, and the derived Parquet sizes and mtimes are unchanged.
+  - Integrity check per wave: `git status` shows changes only under `infra/E05-census-labeller/units/`, and the derived Parquet sizes and mtimes are unchanged.
 - **Arms** (Codex provider via T3 `delegate_task`, IDs from `orchestrator_capabilities` on 2026-11-22). Each run gets one batch file; batches have identical composition across arms (same seeded shuffle, round `r1`).
 
   | arm | model | `reasoningEffort` | batch size | runs |
